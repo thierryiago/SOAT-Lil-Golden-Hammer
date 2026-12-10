@@ -1,4 +1,5 @@
 @baseUrl = http://localhost:8080
+@correlationId = oficina-manual-request-1
 # Para as requests opcionais de orcamento, substitua pelo ID retornado em GET /budgets.
 @budgetId = 00000000-0000-0000-0000-000000000000
 
@@ -27,6 +28,8 @@
 
 ### Health check (auxiliar; nao consta na especificacao OpenAPI em docs)
 GET {{baseUrl}}/health
+X-Correlation-Id: {{correlationId}}
+# A resposta devolve X-Correlation-Id; use esse valor para filtrar os logs JSON.
 
 ### Notifications - Send simple email
 POST {{baseUrl}}/api/v1/notifications/email

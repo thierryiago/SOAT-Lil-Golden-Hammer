@@ -1,5 +1,7 @@
 # Oficina API
 
+Logs estruturados JSON e correlação de requisições (OBS-1): consulte o [contrato de observabilidade](docs/observability.md). O cabeçalho opcional `X-Correlation-Id` é devolvido na resposta e propagado no SMTP e nos clientes HTTP registrados para correlação. A integração real com Lambda/API Gateway permanece pendente das respectivas implementações.
+
 [![Pipeline](https://github.com/thierryiago/SOAT-Fase-1-Lil-Golden-Hammer/actions/workflows/pipeline.yml/badge.svg)](https://github.com/thierryiago/SOAT-Fase-1-Lil-Golden-Hammer/actions/workflows/pipeline.yml)
 
 API REST em .NET 10 para gestão operacional de uma oficina mecânica, cobrindo clientes, veículos, peças, estoque, mecânicos, serviços, ordens de serviço, orçamentos, histórico, métricas e notificações por e-mail.

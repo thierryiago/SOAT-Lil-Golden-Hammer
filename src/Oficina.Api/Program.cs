@@ -8,6 +8,7 @@ using Microsoft.OpenApi.Models;
 using Oficina.Api.Authentication;
 using Oficina.Api.Configuration;
 using Oficina.Api.OpenApi;
+using Oficina.Api.Observability;
 using Oficina.Application;
 using Oficina.Application.Common;
 using Oficina.Domain.Stocks;
@@ -17,6 +18,7 @@ using System.Text;
 
 DotEnvLoader.LoadFromProjectRoot();
 var builder = WebApplication.CreateBuilder(args);
+builder.AddStructuredLogging();
 
 builder.Services.AddInfrastructure(builder.Configuration.GetConnectionString("Database"), builder.Configuration);
 builder.Services.AddControllers();
@@ -69,10 +71,13 @@ builder.Services.AddSwaggerGen(options =>
         Description = "Informe somente o access token JWT."
     });
     options.OperationFilter<BearerSecurityOperationFilter>();
+    options.OperationFilter<CorrelationOperationFilter>();
     options.IncludeXmlComments(Path.Combine(AppContext.BaseDirectory, "Oficina.Api.xml"));
 });
 var app = builder.Build();
 
+app.UseRouting();
+app.UseMiddleware<CorrelationMiddleware>();
 app.UseExceptionHandler(errorApp =>
 {
     errorApp.Run(async context =>
