@@ -15,6 +15,8 @@ using Oficina.Application.Vehicles;
 using Oficina.Application.WorkshopServices;
 using Oficina.Infrastructure.Notifications;
 using Oficina.Infrastructure.Persistence;
+using Oficina.Application.Common;
+using Oficina.Infrastructure.Observability;
 
 namespace Oficina.Infrastructure;
 
@@ -25,6 +27,8 @@ public static class DependencyInjection
         string? connectionString,
         IConfiguration configuration)
     {
+        services.AddSingleton<ICorrelationContext, CorrelationContext>();
+        services.AddTransient<CorrelationHttpMessageHandler>();
         services.AddDbContext<AppDbContext>(options =>
         {
             options.UseNpgsql(connectionString);
@@ -45,6 +49,7 @@ public static class DependencyInjection
             .BindConfiguration(AppOptions.SectionName)
             .ValidateOnStart();
         services.AddSingleton<BudgetDecisionLinks>();
+        services.AddScoped<ISmtpMessageSender, SmtpMessageSender>();
         services.AddScoped<IEmailTransport, SmtpEmailTransport>();
         services.AddScoped<SendServiceOrderStatus>();
         services.AddScoped<SendEmailNotification>();

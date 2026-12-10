@@ -8,6 +8,18 @@ public sealed class OpenApiContractTests(OficinaApiFactory factory) : IClassFixt
     private readonly HttpClient _client = factory.CreateClient();
 
     [Fact]
+    public async Task OpenApi_should_document_optional_correlation_header_and_response()
+    {
+        using var document = JsonDocument.Parse(await _client.GetStringAsync("/swagger/v1/swagger.json"));
+        var operation = document.RootElement.GetProperty("paths").GetProperty("/api/v1/notifications/email").GetProperty("post");
+        var parameter = Assert.Single(operation.GetProperty("parameters").EnumerateArray(),
+            parameter => parameter.GetProperty("name").GetString() == "X-Correlation-Id");
+        Assert.Equal("header", parameter.GetProperty("in").GetString());
+        Assert.False(parameter.TryGetProperty("required", out var required) && required.GetBoolean());
+        Assert.True(operation.GetProperty("responses").GetProperty("204").GetProperty("headers").TryGetProperty("X-Correlation-Id", out _));
+    }
+
+    [Fact]
     public async Task OpenApi_should_publish_only_versioned_administrative_paths_and_dtos()
     {
         using var document = JsonDocument.Parse(await _client.GetStringAsync("/swagger/v1/swagger.json"));
