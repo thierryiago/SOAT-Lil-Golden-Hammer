@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Oficina.Api.Authentication;
 using Oficina.Application.ServiceOrders;
 using Oficina.Application.ServiceOrders.UseCases;
 using Oficina.Application.ServiceOrders.UseCases.Queries;
@@ -8,7 +9,7 @@ using System.Diagnostics.CodeAnalysis;
 namespace Oficina.Api.Controllers;
 
 [ApiController]
-[Authorize]
+[Authorize(Policy = AuthorizationPolicies.AdminOrCustomer)]
 [Route("api/v1/service-orders")]
 [ExcludeFromCodeCoverage]
 public sealed class ServiceOrdersController : ControllerBase
@@ -25,6 +26,7 @@ public sealed class ServiceOrdersController : ControllerBase
     private readonly OpenServiceOrderUseCase _openServiceOrder;
     private readonly UpdateServiceOrderUseCase _updateServiceOrder;
     private readonly OpenServiceOrderWithItemsUseCase _openServiceOrderWithItems;
+    private readonly IAuthorizationService _authorization;
 
     public ServiceOrdersController(
         ApproveServiceOrderUseCase approveServiceOrder,
@@ -38,7 +40,8 @@ public sealed class ServiceOrdersController : ControllerBase
         GetServiceOrderByIdUseCase getServiceOrderById,
         TrackServiceOrderUseCase trackServiceOrder,
         TrackServiceOrdersByDocumentUseCase trackServiceOrdersByDocument,
-        OpenServiceOrderWithItemsUseCase openServiceOrderWithItems)
+        OpenServiceOrderWithItemsUseCase openServiceOrderWithItems,
+        IAuthorizationService authorization)
     {
         _approveServiceOrder = approveServiceOrder;
         _cancelServiceOrder = cancelServiceOrder;
@@ -52,9 +55,11 @@ public sealed class ServiceOrdersController : ControllerBase
         _trackServiceOrder = trackServiceOrder;
         _trackServiceOrdersByDocument = trackServiceOrdersByDocument;
         _openServiceOrderWithItems = openServiceOrderWithItems;
+        _authorization = authorization;
     }
 
     [HttpGet(Name = "ListServiceOrders")]
+    [Authorize(Policy = AuthorizationPolicies.Admin)]
     [ProducesResponseType(typeof(IReadOnlyCollection<ServiceOrderListItemResponse>), StatusCodes.Status200OK)]
     public async Task<IActionResult> List(CancellationToken cancellationToken)
     {
@@ -71,6 +76,7 @@ public sealed class ServiceOrdersController : ControllerBase
     /// os registros e históricos são preservados.
     /// </remarks>
     [HttpGet("status", Name = "ListServiceOrdersByStatus")]
+    [Authorize(Policy = AuthorizationPolicies.Admin)]
     [ProducesResponseType(typeof(IReadOnlyCollection<ServiceOrderListItemResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     public async Task<IActionResult> ListByStatus(CancellationToken cancellationToken)
@@ -81,11 +87,18 @@ public sealed class ServiceOrdersController : ControllerBase
 
     [HttpGet("{id:guid}", Name = "GetServiceOrderById")]
     [ProducesResponseType(typeof(ServiceOrderDetailResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetById(Guid id, CancellationToken cancellationToken)
     {
         var serviceOrder = await _getServiceOrderById.ExecuteAsync(id, cancellationToken);
-        return serviceOrder is null ? NotFound() : Ok(serviceOrder);
+        if (serviceOrder is null)
+        {
+            return NotFound();
+        }
+
+        var ownership = await _authorization.AuthorizeAsync(User, serviceOrder.CustomerId, AuthorizationPolicies.CustomerOwnership);
+        return ownership.Succeeded ? Ok(serviceOrder) : Forbid();
     }
 
     [HttpGet("{id:guid}/track", Name = "TrackServiceOrder")]
@@ -108,6 +121,7 @@ public sealed class ServiceOrdersController : ControllerBase
     }
 
     [HttpPost(Name = "OpenServiceOrder")]
+    [Authorize(Policy = AuthorizationPolicies.Admin)]
     [ProducesResponseType(typeof(ServiceOrderDetailResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> Open(OpenServiceOrderRequest request, CancellationToken cancellationToken)
@@ -117,6 +131,7 @@ public sealed class ServiceOrdersController : ControllerBase
     }
 
     [HttpPost("with-items", Name = "OpenServiceOrderWithItems")]
+    [Authorize(Policy = AuthorizationPolicies.Admin)]
     [ProducesResponseType(typeof(ServiceOrderDetailResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
@@ -129,6 +144,7 @@ public sealed class ServiceOrdersController : ControllerBase
     }
 
     [HttpPut(Name = "UpdateServiceOrder")]
+    [Authorize(Policy = AuthorizationPolicies.Admin)]
     [ProducesResponseType(typeof(ServiceOrderDetailResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
@@ -139,6 +155,7 @@ public sealed class ServiceOrdersController : ControllerBase
     }
 
     [HttpPost("{id:guid}/approve", Name = "ApproveServiceOrder")]
+    [Authorize(Policy = AuthorizationPolicies.Admin)]
     [ProducesResponseType(typeof(ServiceOrderDetailResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> Approve(Guid id, CancellationToken cancellationToken)
@@ -148,6 +165,7 @@ public sealed class ServiceOrdersController : ControllerBase
     }
 
     [HttpPost("{id:guid}/cancel", Name = "CancelServiceOrder")]
+    [Authorize(Policy = AuthorizationPolicies.Admin)]
     [ProducesResponseType(typeof(ServiceOrderDetailResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> Cancel(Guid id, CancellationToken cancellationToken)
@@ -157,6 +175,7 @@ public sealed class ServiceOrdersController : ControllerBase
     }
 
     [HttpPost("{id:guid}/finalize", Name = "FinalizeServiceOrder")]
+    [Authorize(Policy = AuthorizationPolicies.Admin)]
     [ProducesResponseType(typeof(ServiceOrderDetailResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> Finalize(Guid id, CancellationToken cancellationToken)
@@ -166,6 +185,7 @@ public sealed class ServiceOrdersController : ControllerBase
     }
 
     [HttpPost("{id:guid}/deliver", Name = "DeliverServiceOrder")]
+    [Authorize(Policy = AuthorizationPolicies.Admin)]
     [ProducesResponseType(typeof(ServiceOrderDetailResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> Deliver(Guid id, CancellationToken cancellationToken)

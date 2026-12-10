@@ -10,7 +10,7 @@ public sealed class JwtAccessTokenGeneratorTests
     private static readonly DateTimeOffset Now = new(2026, 8, 20, 12, 0, 0, TimeSpan.Zero);
 
     [Fact]
-    public void Generate_should_create_a_signed_short_lived_token_without_roles()
+    public void Generate_should_create_a_signed_short_lived_token_with_the_admin_role()
     {
         var options = ValidOptions();
         var generator = new JwtAccessTokenGenerator(
@@ -28,7 +28,7 @@ public sealed class JwtAccessTokenGeneratorTests
         Assert.Equal("oficina-admin", principal.FindFirst(JwtRegisteredClaimNames.Sub)?.Value);
         Assert.NotNull(principal.FindFirst(JwtRegisteredClaimNames.Jti));
         Assert.NotNull(principal.FindFirst(JwtRegisteredClaimNames.Iat));
-        Assert.DoesNotContain(principal.Claims, claim => claim.Type is "role" or "roles");
+        Assert.Equal("admin", Assert.Single(principal.Claims, claim => claim.Type is "role" or "roles").Value);
     }
 
     [Fact]
