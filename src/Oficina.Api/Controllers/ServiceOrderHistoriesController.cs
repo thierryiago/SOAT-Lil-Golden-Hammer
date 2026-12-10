@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Oficina.Api.Authentication;
 using Oficina.Application.ServiceOrderHistories;
 using Oficina.Application.ServiceOrderHistories.UseCases.Queries;
 using System.Diagnostics.CodeAnalysis;
@@ -7,7 +8,7 @@ using System.Diagnostics.CodeAnalysis;
 namespace Oficina.Api.Controllers;
 
 [ApiController]
-[Authorize]
+[Authorize(Policy = AuthorizationPolicies.Admin)]
 [Route("api/v1/service-order-history")]
 [ExcludeFromCodeCoverage]
 public sealed class ServiceOrderHistoriesController : ControllerBase

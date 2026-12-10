@@ -1,10 +1,8 @@
-using Microsoft.IdentityModel.Tokens;
 using Oficina.Api.ContractTests.Infrastructure;
 using System.IdentityModel.Tokens.Jwt;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Claims;
-using System.Text;
 
 namespace Oficina.Api.ContractTests.Contracts;
 
@@ -67,23 +65,33 @@ public sealed class JwtAuthenticationTests(OficinaApiFactory factory) : IClassFi
         Assert.Equal(HttpStatusCode.OK, (await _client.PostAsync("/api/v1/auth/token", null)).StatusCode);
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("mechanic")]
+    public async Task Valid_token_without_a_known_role_should_return_forbidden(string? role)
+    {
+        Claim[] claims = role is null
+            ? [new Claim(JwtRegisteredClaimNames.Sub, "contract-test-admin")]
+            : [new Claim(JwtRegisteredClaimNames.Sub, "contract-test-admin"), new Claim("role", role)];
+        _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", TestTokens.Create(claims));
+
+        var response = await _client.GetAsync("/api/v1/customers");
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
     private static string CreateToken(
         string issuer = OficinaApiFactory.JwtIssuer,
         string audience = OficinaApiFactory.JwtAudience,
         string signingKey = OficinaApiFactory.JwtSigningKey,
-        int validFromOffsetSeconds = -60)
-    {
-        var now = DateTime.UtcNow;
-        var token = new JwtSecurityToken(
+        int validFromOffsetSeconds = -60) =>
+        TestTokens.Create(
+            [
+                new Claim(JwtRegisteredClaimNames.Sub, "contract-test-admin"),
+                new Claim("role", "admin")
+            ],
             issuer,
             audience,
-            [new Claim(JwtRegisteredClaimNames.Sub, "contract-test-admin")],
-            notBefore: now.AddSeconds(validFromOffsetSeconds),
-            expires: now.AddSeconds(validFromOffsetSeconds + 900),
-            signingCredentials: new SigningCredentials(
-                new SymmetricSecurityKey(Encoding.UTF8.GetBytes(signingKey)),
-                SecurityAlgorithms.HmacSha256));
-
-        return new JwtSecurityTokenHandler().WriteToken(token);
-    }
+            signingKey,
+            validFromOffsetSeconds);
 }

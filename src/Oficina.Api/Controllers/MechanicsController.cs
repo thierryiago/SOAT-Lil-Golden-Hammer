@@ -1,5 +1,6 @@
 ﻿using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Oficina.Api.Authentication;
 using Oficina.Application.Common;
 using Oficina.Application.Mechanics;
 using Oficina.Application.Mechanics.UseCases;
@@ -9,7 +10,7 @@ using System.Diagnostics.CodeAnalysis;
 namespace Oficina.Api.Controllers;
 
 [ApiController]
-[Authorize]
+[Authorize(Policy = AuthorizationPolicies.Admin)]
 [Route("api/v1/mechanics")]
 [ExcludeFromCodeCoverage]
 public sealed class MechanicsController : ControllerBase
