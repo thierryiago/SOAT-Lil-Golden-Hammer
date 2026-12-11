@@ -1,0 +1,29 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../base
+
+labels:
+  - pairs:
+      app.kubernetes.io/environment: aws
+    includeSelectors: false
+
+patches:
+  - path: service-nlb-patch.yaml
+  - path: hpa-patch.yaml
+
+configMapGenerator:
+  - name: oficina-config
+    behavior: merge
+    literals:
+      - App__PublicBaseUrl=https://change-me.execute-api.us-east-1.amazonaws.com
+      - OTEL_SERVICE_NAME=oficina-api
+      - OTEL_RESOURCE_ATTRIBUTES=deployment.environment=prod
+      - OTEL_EXPORTER_OTLP_ENDPOINT=https://otlp.nr-data.net:4318
+      - OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+
+images:
+  - name: oficina-api
+    newName: docker.io/thierryiago27/fiap-oficina-image-docker-hub
+    newTag: api-change-me

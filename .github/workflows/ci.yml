@@ -129,3 +129,30 @@ jobs:
             terraform -chdir="$module" validate
             echo "::endgroup::"
           done
+
+  kustomize-validate:
+    name: kustomize-validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Renderizar os overlays
+        run: |
+          set -euo pipefail
+          for overlay in k8s/overlays/*/ k8s/overlays/*/*/; do
+            echo "::group::$overlay"
+            kubectl kustomize "$overlay" > /dev/null
+            echo "::endgroup::"
+          done
+
+      - name: Overlay aws sem configuração do k3d
+        run: |
+          set -euo pipefail
+          for overlay in k8s/overlays/aws k8s/overlays/aws/migrations k8s/overlays/aws/seed; do
+            if kubectl kustomize "$overlay" | grep -n -E 'imagePullPolicy: Always|localhost|k3d'; then
+              echo "::error::$overlay tem configuração do k3d"
+              exit 1
+            fi
+          done
