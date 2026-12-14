@@ -13,6 +13,10 @@ namespace Oficina.Infrastructure.Persistence;
 
 public class AppDbContext : DbContext
 {
+    private const int EnumTextMaxLength = 30;
+
+    private const string UnknownHistoryStatus = "Unknown";
+
     public AppDbContext(DbContextOptions<AppDbContext> options) : base(options)
     {
     }
@@ -41,6 +45,7 @@ public class AppDbContext : DbContext
             entity.Property(e => e.CreateDate).IsRequired();
             entity.Property(e => e.Document).IsRequired().HasMaxLength(20);
             entity.Property(e => e.IsActive).IsRequired();
+            entity.HasIndex(e => e.Document).IsUnique();
         });
 
         modelBuilder.Entity<Vehicle>(entity =>
@@ -49,13 +54,14 @@ public class AppDbContext : DbContext
             entity.HasOne(e => e.Customer)
                 .WithMany(c => c.Vehicles)
                 .HasForeignKey(e => e.CustomerId)
-                .OnDelete(DeleteBehavior.Cascade);
+                .OnDelete(DeleteBehavior.Restrict);
             entity.Property(e => e.Plate).IsRequired().HasMaxLength(8);
             entity.Property(e => e.Brand).IsRequired().HasMaxLength(20);
             entity.Property(e => e.Model).IsRequired().HasMaxLength(50);
             entity.Property(e => e.Year).IsRequired();
-            entity.Property(e => e.Category).IsRequired().HasConversion<string>();
+            entity.Property(e => e.Category).IsRequired().HasConversion<string>().HasMaxLength(EnumTextMaxLength);
             entity.Property(e => e.IsActive).IsRequired();
+            entity.HasIndex(e => e.Plate).IsUnique();
         });
 
         modelBuilder.Entity<Part>(entity =>
@@ -64,10 +70,12 @@ public class AppDbContext : DbContext
             entity.Property(e => e.Name).IsRequired().HasMaxLength(100);
             entity.Property(e => e.UnitPrice).IsRequired().HasColumnType("decimal(18,2)");
             entity.Property(e => e.Code).IsRequired().HasMaxLength(20);
-            entity.Property(e => e.Kind).IsRequired().HasConversion<string>();
+            entity.Property(e => e.Kind).IsRequired().HasConversion<string>().HasMaxLength(EnumTextMaxLength);
             entity.Property(e => e.CreateDate).IsRequired();
             entity.Property(e => e.UpdateDate);
             entity.Property(e => e.IsActive).IsRequired();
+            entity.HasIndex(e => e.Code).IsUnique();
+            entity.ToTable(t => t.HasCheckConstraint("CK_Parts_UnitPrice", "\"UnitPrice\" >= 0"));
         });
 
         modelBuilder.Entity<ServiceOrder>(e =>
@@ -76,7 +84,7 @@ public class AppDbContext : DbContext
             e.HasOne(e => e.Customer)
                 .WithMany(c => c.ServiceOrders)
                 .HasForeignKey(e => e.CustomerId)
-                .OnDelete(DeleteBehavior.Cascade)
+                .OnDelete(DeleteBehavior.Restrict)
                 .IsRequired();
             e.HasOne(e => e.Vehicle)
                 .WithMany()
@@ -88,9 +96,16 @@ public class AppDbContext : DbContext
                 .OnDelete(DeleteBehavior.SetNull);
             e.Property(e => e.Description).HasMaxLength(500);
             e.Property(e => e.CheckList).HasMaxLength(1000).IsRequired(false); ;
-            e.Property(e => e.Status).HasConversion<string>();
+            e.Property(e => e.Status).HasConversion<string>().HasMaxLength(EnumTextMaxLength);
             e.Property(e => e.CreatedAt).IsRequired();
             e.Property(e => e.TotalParts).HasColumnType("decimal(18,2)");
+            e.HasIndex(e => new { e.Status, e.CreatedAt });
+            e.ToTable(t =>
+            {
+                t.HasCheckConstraint("CK_ServiceOrders_Status",
+                    $"\"Status\" IN ({ToSqlList(Enum.GetNames<ServiceOrderStatus>())})");
+                t.HasCheckConstraint("CK_ServiceOrders_TotalParts", "\"TotalParts\" >= 0");
+            });
             e.HasMany(e => e.Parts)
                 .WithOne(part => part.OrderService)
                 .HasForeignKey(part => part.OrderServiceId)
@@ -116,6 +131,11 @@ public class AppDbContext : DbContext
             e.Property(e => e.UnitPrice).IsRequired().HasColumnType("decimal(18,2)");
             e.Property(e => e.EstimatedDurationMinutes).IsRequired();
             e.Property(e => e.IsActive).IsRequired();
+            e.ToTable(t =>
+            {
+                t.HasCheckConstraint("CK_WorkshopServices_UnitPrice", "\"UnitPrice\" >= 0");
+                t.HasCheckConstraint("CK_WorkshopServices_EstimatedDurationMinutes", "\"EstimatedDurationMinutes\" > 0");
+            });
         });
 
         modelBuilder.Entity<ServiceOrderWorkshop>(e =>
@@ -129,7 +149,7 @@ public class AppDbContext : DbContext
             e.HasOne(e => e.WorkshopService)
                 .WithMany()
                 .HasForeignKey(e => e.WorkshopServiceId)
-                .OnDelete(DeleteBehavior.Cascade)
+                .OnDelete(DeleteBehavior.Restrict)
                 .IsRequired();
         });
 
@@ -141,8 +161,11 @@ public class AppDbContext : DbContext
                 .HasForeignKey(e => e.OrderServiceId)
                 .OnDelete(DeleteBehavior.Cascade)
                 .IsRequired();
-            e.Property(e => e.StatusName).IsRequired();
+            e.Property(e => e.StatusName).IsRequired().HasMaxLength(EnumTextMaxLength);
             e.Property(e => e.CreatedDate).IsRequired();
+            e.HasIndex(e => new { e.OrderServiceId, e.CreatedDate });
+            e.ToTable(t => t.HasCheckConstraint("CK_ServiceOrderHistories_StatusName",
+                $"\"StatusName\" IN ({ToSqlList([.. Enum.GetNames<ServiceOrderStatus>(), UnknownHistoryStatus])})"));
         });
 
         modelBuilder.Entity<ServiceOrderPart>(e =>
@@ -151,9 +174,10 @@ public class AppDbContext : DbContext
             e.HasOne(e => e.Part)
                 .WithMany()
                 .HasForeignKey(e => e.PartId)
-                .OnDelete(DeleteBehavior.Cascade)
+                .OnDelete(DeleteBehavior.Restrict)
                 .IsRequired();
             e.Property(e => e.QuantityUsed).IsRequired();
+            e.ToTable(t => t.HasCheckConstraint("CK_ServiceOrderPart_QuantityUsed", "\"QuantityUsed\" > 0"));
         });
 
         modelBuilder.Entity<StockPart>(e =>
@@ -162,10 +186,12 @@ public class AppDbContext : DbContext
             e.HasOne(e => e.Part)
                 .WithMany()
                 .HasForeignKey(e => e.PartId)
-                .OnDelete(DeleteBehavior.Cascade)
+                .OnDelete(DeleteBehavior.Restrict)
                 .IsRequired();
             e.Property(e => e.CreatedDate).IsRequired();
             e.Property(e => e.Quantity).IsRequired();
+            e.HasIndex(e => e.PartId).IsUnique();
+            e.ToTable(t => t.HasCheckConstraint("CK_StockParts_Quantity", "\"Quantity\" >= 0"));
         });
 
         modelBuilder.Entity<Budget>(e =>
@@ -174,7 +200,7 @@ public class AppDbContext : DbContext
             e.HasOne<Customer>()
                 .WithMany()
                 .HasForeignKey(e => e.CustomerId)
-                .OnDelete(DeleteBehavior.Cascade)
+                .OnDelete(DeleteBehavior.Restrict)
                 .IsRequired();
             e.HasOne<ServiceOrder>()
                 .WithMany()
@@ -185,6 +211,7 @@ public class AppDbContext : DbContext
             e.Property(e => e.CreatedAt).IsRequired();
             e.Property(e => e.TotalValue).HasColumnType("decimal(18,2)").IsRequired();
             e.Property(e => e.IsApproved);
+            e.ToTable(t => t.HasCheckConstraint("CK_Budgets_TotalValue", "\"TotalValue\" >= 0"));
         });
 
         modelBuilder.Entity<BudgetParts>(e =>
@@ -197,10 +224,15 @@ public class AppDbContext : DbContext
             e.HasOne(e => e.Part)
                 .WithMany()
                 .HasForeignKey(e => e.PartId)
-                .OnDelete(DeleteBehavior.Cascade);
+                .OnDelete(DeleteBehavior.Restrict);
             e.Property(e => e.PartName).IsRequired().HasMaxLength(100);
             e.Property(e => e.UnitPrice).IsRequired().HasColumnType("decimal(18,2)");
             e.Property(e => e.Quantity).IsRequired();
+            e.ToTable(t =>
+            {
+                t.HasCheckConstraint("CK_BudgetParts_Quantity", "\"Quantity\" > 0");
+                t.HasCheckConstraint("CK_BudgetParts_UnitPrice", "\"UnitPrice\" >= 0");
+            });
         });
 
         modelBuilder.Entity<BudgetWorkshopServices>(e =>
@@ -213,9 +245,13 @@ public class AppDbContext : DbContext
             e.HasOne(e => e.WorkshopService)
                 .WithMany()
                 .HasForeignKey(e => e.WorkshopServiceId)
-                .OnDelete(DeleteBehavior.Cascade);
+                .OnDelete(DeleteBehavior.Restrict);
             e.Property(e => e.WorkshopServiceName).IsRequired().HasMaxLength(100);
             e.Property(e => e.UnitPrice).IsRequired().HasColumnType("decimal(18,2)");
+            e.ToTable(t => t.HasCheckConstraint("CK_BudgetWorkshopServices_UnitPrice", "\"UnitPrice\" >= 0"));
         });
     }
+
+    private static string ToSqlList(IEnumerable<string> values) =>
+        string.Join(", ", values.Select(value => $"'{value}'"));
 }
