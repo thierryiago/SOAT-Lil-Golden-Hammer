@@ -39,10 +39,6 @@ public sealed class SmtpEmailTransport : IEmailTransport
             message.Headers.Add(CorrelationId.HeaderName, correlationId);
 
         var started = _timeProvider.GetTimestamp();
-        using var logScope = _logger.BeginScope(new Dictionary<string, object?>
-        {
-            ["correlationId"] = _correlationContext.CorrelationId
-        });
         try
         {
             await _sender.SendAsync(message, _options, cancellationToken);
@@ -55,8 +51,8 @@ public sealed class SmtpEmailTransport : IEmailTransport
         }
         catch (Exception exception)
         {
-            _logger.LogError("SMTP delivery failed. FailureType: {failureType}, Duration: {durationMs}",
-                exception.GetType().Name, _timeProvider.GetElapsedTime(started).TotalMilliseconds);
+            _logger.LogError(exception, "SMTP delivery failed. Duration: {durationMs}",
+                _timeProvider.GetElapsedTime(started).TotalMilliseconds);
             throw;
         }
     }

@@ -6,21 +6,20 @@ public static partial class CorrelationId
 {
     public const string HeaderName = "X-Correlation-Id";
     public const string GatewayHeaderName = "X-Gateway-Request-Id";
+    public const string LogProperty = "correlationId";
+    public const string HeaderPattern = "^[A-Za-z0-9._+/=-]+$";
 
     public static bool IsValid(string? value) =>
         value is { Length: > 0 and <= 128 }
-        && value.All(character => char.IsAsciiLetterOrDigit(character) || character is '.' or '-' or '_')
-        && !CpfPattern().IsMatch(value);
+        && HeaderRegex().IsMatch(value)
+        && (Guid.TryParse(value, out _) || !PersonalDocument().IsMatch(value));
 
-    public static string Create()
-    {
-        string identifier;
-        do { identifier = Guid.NewGuid().ToString("D"); }
-        while (!IsValid(identifier));
-        return identifier;
-    }
+    public static string Create() => Guid.NewGuid().ToString("D");
 
-    // Reject personal documents even when embedded in an otherwise valid identifier.
-    [GeneratedRegex(@"(?<![0-9])[0-9]{3}\.?[0-9]{3}\.?[0-9]{3}-?[0-9]{2}(?![0-9])")]
-    private static partial Regex CpfPattern();
+    // The OpenAPI pattern uses $, which in .NET also matches before a trailing newline.
+    [GeneratedRegex(HeaderPattern + @"\z")]
+    private static partial Regex HeaderRegex();
+
+    [GeneratedRegex(PersonalDocumentPatterns.Cnpj + "|" + PersonalDocumentPatterns.Cpf)]
+    private static partial Regex PersonalDocument();
 }

@@ -14,7 +14,7 @@ public sealed class CorrelationOperationFilter : IOperationFilter
             In = ParameterLocation.Header,
             Required = false,
             Description = "Optional opaque correlation identifier. Invalid or personal-document values are replaced. The effective identifier is returned in the response.",
-            Schema = new OpenApiSchema { Type = "string", MinLength = 1, MaxLength = 128, Pattern = "^[A-Za-z0-9._-]+$" }
+            Schema = new OpenApiSchema { Type = "string", MinLength = 1, MaxLength = 128, Pattern = CorrelationId.HeaderPattern }
         });
         foreach (var response in operation.Responses.Values)
             response.Headers[CorrelationId.HeaderName] = new OpenApiHeader

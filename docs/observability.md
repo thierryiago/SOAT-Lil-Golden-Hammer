@@ -16,10 +16,10 @@ A API emite um objeto JSON compacto por linha no stdout, por Serilog. O mesmo fo
 | `durationMs` | Duração numérica em milissegundos, medida por relógio monotônico |
 | `properties` | Metadados operacionais estruturados e sanitizados |
 
-Campos sem contexto são `null`. Status e duração da requisição só são conhecidos no evento de conclusão; eventos de SMTP possuem a duração da entrega. O evento `HTTP request completed.` ocorre uma vez por requisição: Information para 2xx/3xx, Warning para 4xx e Error para 5xx. Cancelamentos/desconexões possuem `outcome=aborted` e status operacional 499 somente no log; a API não tenta enviar uma resposta 499.
+Campos sem contexto são `null`. Os campos da raiz são emitidos uma vez. Status e duração da requisição só são conhecidos no evento de conclusão. Eventos de SMTP registram a duração da entrega. O evento `HTTP request completed.` usa Information para 2xx/3xx, Warning para 4xx e Error para 5xx. Respostas 2xx de `/health`, `/health/live` e `/health/ready` usam Debug. Cancelamentos e desconexões ficam registrados com `outcome=aborted` e status operacional 499.
 
 ```json
-{"timestamp":"2026-12-09T15:00:00+00:00","level":"Information","message":"HTTP request completed. Method: GET, Status: 200, Duration: 12.5, Outcome: completed","traceId":"4bf92f3577b34da6a3ce929d0e0e4736","spanId":"00f067aa0ba902b7","correlationId":"oficina-example-1","route":"/health","statusCode":200,"durationMs":12.5,"properties":{"method":"GET","outcome":"completed"}}
+{"timestamp":"2026-12-09T15:00:00+00:00","level":"Information","message":"HTTP request completed. Method: GET, Status: 200, Duration: 12.5, Outcome: completed","traceId":"4bf92f3577b34da6a3ce929d0e0e4736","spanId":"00f067aa0ba902b7","correlationId":"oficina-example-1","route":"api/v1/service-orders/track","statusCode":200,"durationMs":12.5,"properties":{"method":"GET","outcome":"completed"}}
 ```
 
 ## Entrada e propagação
@@ -28,7 +28,7 @@ Campos sem contexto são `null`. Status e duração da requisição só são con
 2. Caso contrário, usar `X-Gateway-Request-Id`, se válido.
 3. Sem identificador válido, gerar um UUID.
 
-O valor deve ser único no cabeçalho, ter de 1 a 128 caracteres e conter apenas letras ASCII, números, ponto, hífen ou sublinhado. Valores com CPF, espaços, vírgulas ou controles são descartados sem registrar seu conteúdo. Identificadores devem ser opacos: nunca use nomes, documentos ou outros dados pessoais. O identificador efetivo volta em `X-Correlation-Id`, inclusive em erros tratados, validações e falhas de autenticação.
+O valor deve ser único no cabeçalho e ter de 1 a 128 caracteres. O alfabeto permite letras ASCII, números, ponto, hífen, sublinhado, `+`, `/` e `=`. UUIDs válidos são preservados mesmo quando contêm sequências numéricas parecidas com documentos. Outros valores com CPF, CNPJ, espaços, vírgulas ou caracteres de controle são descartados. Use identificadores opacos sem dados pessoais. O identificador efetivo volta em `X-Correlation-Id`, inclusive em erros tratados, validações e falhas de autenticação.
 
 ```http
 GET /health HTTP/1.1
@@ -48,11 +48,17 @@ O handler substitui qualquer identificador colocado no pedido de saída pelo con
 
 ## Proteção de dados
 
-O formatter é a fronteira de escrita para todos os eventos. Mascara CPF numérico/formatado como `[CPF]` e e-mail como `[EMAIL]`, inclusive em mensagens, coleções e propriedades aninhadas. Campos de documentos, dados pessoais, payloads, URLs, cabeçalhos e credenciais são integralmente ocultados. O render da mensagem usa propriedades já sanitizadas. Exceções contribuem somente com `failureType`, nunca mensagem, stack trace, `Data` ou exceções internas.
+O formatter mascara formatos comuns de CPF, CNPJ, telefone e e-mail, inclusive e-mails com `%40`. A proteção se aplica a mensagens e propriedades aninhadas. Campos sensíveis são ocultados por nome ou sufixo, incluindo variações como `AccessToken`, `FullName` e `LicensePlate`. Os eventos da aplicação devem registrar somente metadados operacionais permitidos.
 
-Logs `Microsoft.*` e `System.*` são limitados a Warning ou superior e saem como `Framework event.`, com uma lista permitida de metadados (`SourceContext`, `EventId` e campos operacionais de correlação). Assim, SQL, URLs e mensagens de terceiros não expõem valores arbitrários. Consultas EF não habilitam sensitive-data logging. Eventos próprios não devem receber entidades, nomes, telefones, placas, payloads ou segredos; registrar apenas identificadores operacionais, estados e tipos de falha.
+Exceções registram `failureType` e `exceptionChain`, com os tipos, métodos, linhas disponíveis e códigos de PostgreSQL, SMTP ou socket quando disponíveis. Mensagens de exceção, `Data` e caminhos de arquivos ficam fora do JSON.
+
+Logs `Microsoft.*` e `System.*` usam `Framework event.` e uma lista permitida de metadados, incluindo `EventId.Id` e `EventId.Name`. A categoria `Microsoft.Hosting.Lifetime` preserva mensagens permitidas de inicialização, escuta e encerramento. Consultas EF mantêm o sensitive-data logging desabilitado.
 
 A sanitização não muda os dados de negócio, os destinatários ou o conteúdo das mensagens enviadas. O `traceId` já publicado nos corpos de erro mantém seu significado anterior (`HttpContext.TraceIdentifier`). Para acompanhar a requisição nos logs, use `X-Correlation-Id`.
+
+## Níveis de log
+
+Na inicialização, a API lê `Logging:LogLevel`. Os padrões são Information para a aplicação e para `Microsoft.Hosting.Lifetime`, e Warning para `Microsoft` e `System`. Use `Logging__LogLevel__Default=Debug` para ajustar o nível geral ou `Logging__LogLevel__Oficina.Api.Observability.CorrelationMiddleware=Debug` no ambiente do processo para investigar a correlação e acompanhar as probes.
 
 ## Integração futura Gateway → Lambda → API
 
@@ -67,4 +73,4 @@ A validação futura deverá enviar uma requisição pelo Gateway e localizar o 
 
 ## Verificação
 
-`dotnet test Oficina.sln` cobre o middleware, precedência/validação, trace context, tempos, falhas/cancelamentos, concorrência, sanitização do JSON final, a query pública de acompanhamento, SMTP substituível e propagação HTTP via `IHttpClientFactory` sem rede externa.
+`dotnet test Oficina.sln` cobre o middleware, a saída JSON do stdout, os níveis configuráveis, os diagnósticos sanitizados e a propagação HTTP via `IHttpClientFactory`. Os testes de SMTP exercitam o transporte e usam um servidor local de teste para verificar a entrega, as credenciais e o pedido de STARTTLS.

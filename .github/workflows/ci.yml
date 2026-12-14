@@ -3,7 +3,7 @@ name: CI
 # Na main, roda como primeira etapa da esteira (pipeline.yml), via workflow_call.
 on:
   pull_request:
-    branches: [main]
+    branches: [main, develop]
   workflow_dispatch:
   workflow_call:
 

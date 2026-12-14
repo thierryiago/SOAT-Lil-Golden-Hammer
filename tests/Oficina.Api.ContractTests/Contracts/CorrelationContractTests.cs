@@ -71,10 +71,10 @@ public sealed class CorrelationContractTests
         using var factory = new OficinaApiFactory();
         using var client = factory.CreateClient();
         using var request = new HttpRequestMessage(HttpMethod.Get, "/health");
-        if (gateway) request.Headers.Add(CorrelationId.GatewayHeaderName, "gateway-request");
+        if (gateway) request.Headers.Add(CorrelationId.GatewayHeaderName, "JKJaXmPLvHcESHA=");
         using var response = await client.SendAsync(request);
         var identifier = response.Headers.GetValues(CorrelationId.HeaderName).Single();
-        if (gateway) Assert.Equal("gateway-request", identifier);
+        if (gateway) Assert.Equal("JKJaXmPLvHcESHA=", identifier);
         else Assert.True(Guid.TryParse(identifier, out _));
     }
 
@@ -172,9 +172,41 @@ public sealed class CorrelationContractTests
         Assert.Equal("smtp-request", sender.CorrelationId);
         var entries = capture.Entries.Where(entry => entry.GetProperty("correlationId").GetString() == "smtp-request").ToArray();
         Assert.Contains(entries, entry => entry.GetProperty("message").GetString()!.StartsWith(fails ? "SMTP delivery failed." : "SMTP delivery completed."));
+        if (fails)
+        {
+            var failure = Assert.Single(entries, entry => entry.GetProperty("message").GetString()!.StartsWith("SMTP delivery failed."));
+            Assert.Equal(nameof(SmtpException), failure.GetProperty("properties").GetProperty("failureType").GetString());
+            Assert.DoesNotContain("sensitive-server-message", failure.GetRawText());
+        }
         Assert.Single(entries, IsCompletion);
         Assert.Single(entries.Select(entry => entry.GetProperty("traceId").GetString()).Distinct());
         Assert.DoesNotContain("customer@example.test", string.Join("", capture.Entries));
+    }
+
+    [Fact]
+    public async Task Smtp_delivery_outside_http_should_keep_the_application_correlation_scope()
+    {
+        var capture = new JsonCapture();
+        var sender = new CapturingSmtpSender(false);
+        using var factory = new OficinaApiFactory(configuration => configuration.WriteTo.Sink(capture));
+        using var configured = factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+        {
+            services.RemoveAll<IEmailTransport>();
+            services.AddScoped<IEmailTransport, SmtpEmailTransport>();
+            services.RemoveAll<ISmtpMessageSender>();
+            services.AddSingleton<ISmtpMessageSender>(sender);
+        }));
+        using var scope = configured.Services.CreateScope();
+        var correlation = scope.ServiceProvider.GetRequiredService<ICorrelationContext>();
+        var smtp = scope.ServiceProvider.GetRequiredService<IEmailTransport>();
+
+        using (correlation.BeginScope("background-smtp"))
+            await smtp.SendAsync("recipient@example.test", "Test", "Test", false, CancellationToken.None);
+
+        var delivery = Assert.Single(capture.Entries,
+            entry => entry.GetProperty("message").GetString()!.StartsWith("SMTP delivery completed.", StringComparison.Ordinal));
+        Assert.Equal("background-smtp", delivery.GetProperty("correlationId").GetString());
+        Assert.Equal("background-smtp", sender.CorrelationId);
     }
 
     private static bool IsCompletion(JsonElement entry) => entry.GetProperty("message").GetString()!.StartsWith("HTTP request completed.", StringComparison.Ordinal);

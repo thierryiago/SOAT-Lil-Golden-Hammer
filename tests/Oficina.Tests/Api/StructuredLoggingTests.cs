@@ -1,13 +1,17 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Net.Mail;
+using System.Net.Sockets;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Routing.Patterns;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Oficina.Api.Observability;
 using Oficina.Application.Common;
 using Oficina.Infrastructure.Observability;
+using Npgsql;
 using Serilog;
 using Serilog.Core;
 using Serilog.Events;
@@ -20,6 +24,12 @@ public sealed class StructuredLoggingTests
     [Theory]
     [InlineData("CPF 529.982.247-25", "CPF [CPF]")]
     [InlineData("52998224725", "[CPF]")]
+    [InlineData("CPF 529 982 247 25", "CPF [CPF]")]
+    [InlineData("04.252.011/0001-10 04252011000110", "[CNPJ] [CNPJ]")]
+    [InlineData("+55 (11) 98765-4321", "[PHONE]")]
+    [InlineData("person%40example.test", "[EMAIL]")]
+    [InlineData("Order 3f2b8c1a-9d4e-4f6a-8b7c-a12345678901", "Order 3f2b8c1a-9d4e-4f6a-8b7c-a12345678901")]
+    [InlineData("tag52998224725suffix", "tag[CPF]suffix")]
     [InlineData("customer+tag@example.test", "[EMAIL]")]
     [InlineData("josé@exemplo.com.br", "[EMAIL]")]
     public void Masker_should_hide_documents_and_complete_email_addresses(string input, string expected) =>
@@ -41,12 +51,17 @@ public sealed class StructuredLoggingTests
     [InlineData(null, null, null)]
     [InlineData("client-request", "gateway-request", "client-request")]
     [InlineData(null, "gateway-request", "gateway-request")]
+    [InlineData(null, "JKJaXmPLvHcESHA=", "JKJaXmPLvHcESHA=")]
+    [InlineData(null, "aB12+/xyz=", "aB12+/xyz=")]
+    [InlineData("3f2b8c1a-9d4e-4f6a-8b7c-a12345678901", null, "3f2b8c1a-9d4e-4f6a-8b7c-a12345678901")]
     [InlineData("", "gateway-request", "gateway-request")]
     [InlineData("bad id", "gateway-request", "gateway-request")]
     [InlineData("529.982.247-25", null, null)]
     [InlineData("request-52998224725", null, null)]
+    [InlineData("04.252.011/0001-10", null, null)]
     [InlineData("person@example.test", null, null)]
     [InlineData("id\r\ninjected", null, null)]
+    [InlineData("id\n", null, null)]
     public async Task Middleware_should_resolve_identifier_and_log_timing(string? supplied, string? gateway, string? expected)
     {
         var capture = new JsonCapture();
@@ -74,6 +89,31 @@ public sealed class StructuredLoggingTests
         Assert.Equal(200, entry.GetProperty("statusCode").GetInt32());
         Assert.Equal(32, entry.GetProperty("traceId").GetString()!.Length);
         Assert.Equal(16, entry.GetProperty("spanId").GetString()!.Length);
+        Assert.DoesNotContain("\"GET\"", entry.GetProperty("message").GetString()!);
+        Assert.False(entry.GetProperty("properties").TryGetProperty("correlationId", out _));
+        Assert.False(entry.GetProperty("properties").TryGetProperty("durationMs", out _));
+    }
+
+    [Theory]
+    [InlineData("/health", 200, "Debug")]
+    [InlineData("/health/live", 200, "Debug")]
+    [InlineData("/health/ready", 503, "Error")]
+    [InlineData("/healthy", 200, "Information")]
+    public async Task Middleware_should_only_lower_successful_health_checks(string route, int status, string level)
+    {
+        var capture = new JsonCapture();
+        using var factory = new SerilogLoggerFactory(new LoggerConfiguration().MinimumLevel.Debug()
+            .WriteTo.Sink(capture).CreateLogger(), dispose: true);
+        var context = CreateContext();
+        context.SetEndpoint(new RouteEndpoint(_ => Task.CompletedTask,
+            RoutePatternFactory.Parse(route), 0, EndpointMetadataCollection.Empty, route));
+        await new CorrelationMiddleware(current =>
+        {
+            current.Response.StatusCode = status;
+            return Task.CompletedTask;
+        }, factory.CreateLogger<CorrelationMiddleware>()).InvokeAsync(context, new CorrelationContext(), TimeProvider.System);
+
+        Assert.Equal(level, Assert.Single(capture.Entries).GetProperty("level").GetString());
     }
 
     [Fact]
@@ -199,6 +239,75 @@ public sealed class StructuredLoggingTests
         Assert.DoesNotContain("SELECT", json);
         Assert.DoesNotContain("https", json);
         Assert.Contains("Microsoft.EntityFrameworkCore.Database.Command", json);
+    }
+
+    [Fact]
+    public void Formatter_should_redact_sensitive_key_variants_and_keep_framework_event_names()
+    {
+        var capture = new JsonCapture();
+        using var logger = ObservabilityExtensions.ConfigureLogger(new LoggerConfiguration()).WriteTo.Sink(capture).CreateLogger();
+        logger.Information("Customer {@details}",
+            new { AccessToken = "token-value", FullName = "Example Person", license_plate = "TST1A23" });
+        logger.ForContext("SourceContext", "Microsoft.EntityFrameworkCore.Query")
+            .ForContext("EventId", new { Id = 10100, Name = "QueryIterationFailed" }, destructureObjects: true)
+            .Error("Framework details.");
+
+        var application = capture.Entries[0].GetProperty("properties").GetProperty("details");
+        Assert.Equal("[REDACTED]", application.GetProperty("AccessToken").GetString());
+        Assert.Equal("[REDACTED]", application.GetProperty("FullName").GetString());
+        Assert.Equal("[REDACTED]", application.GetProperty("license_plate").GetString());
+        var framework = capture.Entries[1].GetProperty("properties").GetProperty("EventId");
+        Assert.Equal("QueryIterationFailed", framework.GetProperty("Name").GetString());
+    }
+
+    [Fact]
+    public void Formatter_should_record_exception_chain_codes_and_stack_frames_without_raw_exception_data()
+    {
+        var capture = new JsonCapture();
+        using var logger = ObservabilityExtensions.ConfigureLogger(new LoggerConfiguration()).WriteTo.Sink(capture).CreateLogger();
+        var error = Assert.Throws<InvalidOperationException>((Action)(() => throw new InvalidOperationException("private message",
+            new NpgsqlException("private connection failure", new SocketException((int)SocketError.ConnectionRefused)))));
+        error.Data["private"] = "private data";
+        logger.Error(error, "Database operation failed.");
+        logger.Error(new PostgresException("private SQL", "ERROR", "ERROR", "23505"), "Database query failed.");
+        logger.Error(new SmtpException(SmtpStatusCode.MailboxUnavailable, "private SMTP response"), "SMTP delivery failed.");
+
+        var properties = capture.Entries[0].GetProperty("properties");
+        var chain = properties.GetProperty("exceptionChain");
+        Assert.Equal(nameof(InvalidOperationException), properties.GetProperty("failureType").GetString());
+        Assert.Equal(typeof(NpgsqlException).FullName, chain[1].GetProperty("type").GetString());
+        Assert.Equal("ConnectionRefused", chain[2].GetProperty("socketErrorCode").GetString());
+        Assert.Contains(chain[0].GetProperty("stackTrace").EnumerateArray(),
+            frame => frame.GetProperty("method").GetString()!.Contains(nameof(Formatter_should_record_exception_chain_codes_and_stack_frames_without_raw_exception_data)));
+        Assert.Equal("23505", capture.Entries[1].GetProperty("properties").GetProperty("exceptionChain")[0].GetProperty("sqlState").GetString());
+        Assert.Equal(550, capture.Entries[2].GetProperty("properties").GetProperty("exceptionChain")[0].GetProperty("smtpStatusCode").GetInt32());
+        Assert.All(capture.Entries, entry => Assert.DoesNotContain("private", entry.GetRawText()));
+        Assert.DoesNotContain(".cs", chain[0].GetRawText());
+    }
+
+    [Fact]
+    public void Logger_should_use_configured_levels_and_allow_lifetime_messages()
+    {
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Logging:LogLevel:Default"] = "Debug",
+            ["Logging:LogLevel:Oficina.Suppressed"] = "None",
+            ["Logging:LogLevel:Microsoft.Noisy"] = "Error"
+        }).Build();
+        var capture = new JsonCapture();
+        using var logger = ObservabilityExtensions.ConfigureLogger(new LoggerConfiguration(), config)
+            .WriteTo.Sink(capture).CreateLogger();
+
+        logger.Debug("Configured debug.");
+        logger.ForContext("SourceContext", "Oficina.Suppressed").Fatal("Suppressed.");
+        logger.ForContext("SourceContext", "Microsoft.Noisy").Warning("Suppressed warning.");
+        logger.ForContext("SourceContext", "Microsoft.Hosting.Lifetime")
+            .Information("Now listening on: {address}", "http://localhost:5000");
+        logger.ForContext("SourceContext", "Microsoft.Hosting.Lifetime")
+            .Information("Content root path: {path}", "/private/path");
+
+        Assert.Equal(new[] { "Configured debug.", "Now listening on: http://localhost:5000", "Framework event." },
+            capture.Entries.Select(entry => entry.GetProperty("message").GetString()));
     }
 
     private static DefaultHttpContext CreateContext()

@@ -16,6 +16,7 @@ public sealed class OpenApiContractTests(OficinaApiFactory factory) : IClassFixt
             parameter => parameter.GetProperty("name").GetString() == "X-Correlation-Id");
         Assert.Equal("header", parameter.GetProperty("in").GetString());
         Assert.False(parameter.TryGetProperty("required", out var required) && required.GetBoolean());
+        Assert.Matches(parameter.GetProperty("schema").GetProperty("pattern").GetString()!, "aB12+/xyz=");
         Assert.True(operation.GetProperty("responses").GetProperty("204").GetProperty("headers").TryGetProperty("X-Correlation-Id", out _));
     }
 

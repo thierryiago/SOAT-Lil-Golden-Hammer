@@ -1,7 +1,5 @@
 # Oficina API
 
-Logs estruturados JSON e correlação de requisições (OBS-1): consulte o [contrato de observabilidade](docs/observability.md). O cabeçalho opcional `X-Correlation-Id` é devolvido na resposta e propagado no SMTP e nos clientes HTTP registrados para correlação. A integração real com Lambda/API Gateway permanece pendente das respectivas implementações.
-
 [![Pipeline](https://github.com/thierryiago/SOAT-Fase-1-Lil-Golden-Hammer/actions/workflows/pipeline.yml/badge.svg)](https://github.com/thierryiago/SOAT-Fase-1-Lil-Golden-Hammer/actions/workflows/pipeline.yml)
 
 API REST em .NET 10 para gestão operacional de uma oficina mecânica, cobrindo clientes, veículos, peças, estoque, mecânicos, serviços, ordens de serviço, orçamentos, histórico, métricas e notificações por e-mail.
@@ -24,6 +22,7 @@ API REST em .NET 10 para gestão operacional de uma oficina mecânica, cobrindo 
   - [Validação da aplicação](#passo-4-verifique-se-a-api-subiu)
   - [Teste da API](#passo-5-teste-a-api)
 - [Health checks, imagem Docker e HTTPS](#health-checks-imagem-docker-e-https)
+- [Observabilidade](#observabilidade)
 - [Executando direto com .NET](#executando-direto-com-net)
 - [Provisionamento da infraestrutura com Terraform](#provisionamento-da-infraestrutura-com-terraform)
 - [Deploy em Kubernetes](#deploy-em-kubernetes)
@@ -443,6 +442,10 @@ Todos são anônimos e sem cache. Exemplo para o Kubernetes: `livenessProbe.http
   Sem os argumentos, ficam `dev` e `unknown`.
 - **Sem `curl`:** a imagem final não instala `curl`. O healthcheck do compose faz a requisição com `bash` (`/dev/tcp`). No Kubernetes o probe é `httpGet` do kubelet e não precisa de nada na imagem.
 - **Redirecionamento HTTPS:** controlado por `HttpsRedirection__Enabled` (padrão `true` no `dotnet run`). A imagem define `false`, porque o TLS termina no proxy/ingress.
+
+## Observabilidade
+
+A API escreve um objeto JSON por linha no stdout. O cabeçalho `X-Correlation-Id` é devolvido na resposta e propagado no SMTP e nos clientes HTTP configurados para correlação. Os níveis de log são configuráveis via `Logging__LogLevel__Default` e por categoria. Consulte o [contrato de observabilidade](docs/observability.md) para os campos, a proteção de dados e a validação pendente com API Gateway e Lambda.
 
 ## 🧪 Executando direto com .NET
 

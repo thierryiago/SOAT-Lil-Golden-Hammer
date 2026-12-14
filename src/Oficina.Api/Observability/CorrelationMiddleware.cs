@@ -20,10 +20,10 @@ public sealed class CorrelationMiddleware(RequestDelegate next, ILogger<Correlat
         var route = (context.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText ?? "<unmatched>";
         using var logScope = logger.BeginScope(new Dictionary<string, object?>
         {
-            ["correlationId"] = correlationId,
-            ["traceId"] = activity.TraceId.ToHexString(),
-            ["spanId"] = activity.SpanId.ToHexString(),
-            ["route"] = route
+            [CorrelationId.LogProperty] = correlationId,
+            [RequestLogFields.TraceId] = activity.TraceId.ToHexString(),
+            [RequestLogFields.SpanId] = activity.SpanId.ToHexString(),
+            [RequestLogFields.Route] = route
         });
         context.Response.OnStarting(() =>
         {
@@ -34,6 +34,7 @@ public sealed class CorrelationMiddleware(RequestDelegate next, ILogger<Correlat
         var started = timeProvider.GetTimestamp();
         var statusCode = StatusCodes.Status500InternalServerError;
         var outcome = "completed";
+        Exception? failure = null;
         try
         {
             await next(context);
@@ -50,17 +51,23 @@ public sealed class CorrelationMiddleware(RequestDelegate next, ILogger<Correlat
             outcome = "aborted";
             throw;
         }
-        catch
+        catch (Exception exception)
         {
             outcome = "failed";
+            failure = exception;
             throw;
         }
         finally
         {
-            var level = statusCode >= 500 ? LogLevel.Error
-                : statusCode >= 400 ? LogLevel.Warning : LogLevel.Information;
-            logger.Log(level,
-                "HTTP request completed. Method: {method}, Status: {statusCode}, Duration: {durationMs}, Outcome: {outcome}",
+            var level = statusCode switch
+            {
+                >= 500 => LogLevel.Error,
+                >= 400 => LogLevel.Warning,
+                >= 200 and < 300 when route is "/health" or "/health/live" or "/health/ready" => LogLevel.Debug,
+                _ => LogLevel.Information
+            };
+            logger.Log(level, failure,
+                "HTTP request completed. Method: {method:l}, Status: {statusCode}, Duration: {durationMs}, Outcome: {outcome:l}",
                 context.Request.Method, statusCode, timeProvider.GetElapsedTime(started).TotalMilliseconds, outcome);
         }
     }

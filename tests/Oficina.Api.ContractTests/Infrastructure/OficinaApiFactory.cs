@@ -6,7 +6,9 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
+using Oficina.Application.Common;
 using Oficina.Application.Notifications;
+using Oficina.Api.Observability;
 using Oficina.Infrastructure.Persistence;
 using Serilog;
 
@@ -49,9 +51,11 @@ public sealed class OficinaApiFactory : WebApplicationFactory<Program>
         {
             if (_configureLogging is not null)
             {
-                services.AddSerilog((_, configuration) =>
+                services.AddSerilog((provider, configuration) =>
                 {
-                    Oficina.Api.Observability.ObservabilityExtensions.ConfigureLogger(configuration);
+                    ObservabilityExtensions.ConfigureLogger(configuration, provider.GetRequiredService<IConfiguration>(),
+                        provider.GetRequiredService<ICorrelationContext>())
+                        .MinimumLevel.Override(typeof(CorrelationMiddleware).FullName!, Serilog.Events.LogEventLevel.Debug);
                     _configureLogging(configuration);
                 }, preserveStaticLogger: true);
             }
