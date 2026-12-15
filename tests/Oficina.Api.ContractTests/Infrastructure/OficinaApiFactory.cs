@@ -6,18 +6,24 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
+using Oficina.Application.Common;
 using Oficina.Application.Notifications;
+using Oficina.Api.Observability;
 using Oficina.Infrastructure.Persistence;
+using Serilog;
 
 namespace Oficina.Api.ContractTests.Infrastructure;
 
 public sealed class OficinaApiFactory : WebApplicationFactory<Program>
 {
     private readonly string? _publicBaseUrl = "https://oficina.example.test";
+    private readonly Action<LoggerConfiguration>? _configureLogging;
 
     public OficinaApiFactory() { }
 
     internal OficinaApiFactory(string? publicBaseUrl) => _publicBaseUrl = publicBaseUrl;
+
+    internal OficinaApiFactory(Action<LoggerConfiguration> configureLogging) => _configureLogging = configureLogging;
 
     public const string JwtIssuer = "Oficina.Api.Tests";
     public const string JwtAudience = "Oficina.Administration.Tests";
@@ -43,6 +49,16 @@ public sealed class OficinaApiFactory : WebApplicationFactory<Program>
         var databaseName = $"oficina-contracts-{Guid.NewGuid()}";
         builder.ConfigureServices(services =>
         {
+            if (_configureLogging is not null)
+            {
+                services.AddSerilog((provider, configuration) =>
+                {
+                    ObservabilityExtensions.ConfigureLogger(configuration, provider.GetRequiredService<IConfiguration>(),
+                        provider.GetRequiredService<ICorrelationContext>())
+                        .MinimumLevel.Override(typeof(CorrelationMiddleware).FullName!, Serilog.Events.LogEventLevel.Debug);
+                    _configureLogging(configuration);
+                }, preserveStaticLogger: true);
+            }
             services.RemoveAll<DbContextOptions<AppDbContext>>();
             services.RemoveAll<IDbContextOptionsConfiguration<AppDbContext>>();
             services.RemoveAll<AppDbContext>();
