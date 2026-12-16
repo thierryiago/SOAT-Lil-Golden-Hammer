@@ -496,7 +496,8 @@ public sealed class OpenServiceOrderWithItemsUseCaseTests
                 stocks,
                 history,
                 openBudget,
-                sendOpenedEmail);
+                sendOpenedEmail,
+                new FakeUnitOfWork());
 
             return new TestContext
             {

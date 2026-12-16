@@ -289,7 +289,7 @@ public sealed class BudgetTests(OficinaApiFactory factory, ITestOutputHelper out
 
         var secondResponse = await customer.PostAsync($"/api/v1/budgets/{budgetId}/approve", content: null);
         Log("Approve the same budget a second time", secondResponse);
-        Assert.Equal(HttpStatusCode.BadRequest, secondResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, secondResponse.StatusCode);
     }
 
     [Fact]
@@ -359,6 +359,22 @@ public sealed class BudgetTests(OficinaApiFactory factory, ITestOutputHelper out
         Log("Approve a budget that does not exist", response);
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("approve")]
+    [InlineData("reject")]
+    public async Task Budget_should_stay_undecided_when_the_service_order_refuses_the_decision(string decision)
+    {
+        await AuthenticateAsync();
+        var (budgetId, _) = await SeedBudgetAsync();
+
+        var response = await _client.PostAsync($"/api/v1/budgets/{budgetId}/{decision}", content: null);
+        Log($"Decide ({decision}) a budget whose order is not awaiting approval", response);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var budget = (await _client.GetFromJsonAsync<BudgetResponse>($"/api/v1/budgets/{budgetId}"))!;
+        Assert.Null(budget.IsApproved);
     }
 
     [Fact]

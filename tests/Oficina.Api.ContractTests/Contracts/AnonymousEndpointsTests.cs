@@ -10,13 +10,6 @@ using Xunit.Abstractions;
 
 namespace Oficina.Api.ContractTests.Contracts;
 
-// Covers docs/analise-gaps-e-cenarios-faltantes.md, section 2.1 (items 1-5): the security/authorization
-// boundary of the API as it stands today. BudgetsController, MetricsController, SchedulesController and
-// NotificationsController are administrative and
-// require a token (Budgets gained [Authorize] in ARCH-25); and the technical token issued by
-// /auth/token carries role=admin, so it can call any administrative endpoint (customer tokens are
-// covered by CustomerAuthorizationTests). These tests lock in that behavior as a guard against
-// accidental regression in either direction.
 public sealed class AnonymousEndpointsTests(OficinaApiFactory factory, ITestOutputHelper output)
     : IClassFixture<OficinaApiFactory>
 {

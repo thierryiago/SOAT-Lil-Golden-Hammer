@@ -2,9 +2,11 @@ using Oficina.Api.ContractTests.Infrastructure;
 using Oficina.Application.Customers;
 using Oficina.Application.ServiceOrders;
 using Oficina.Application.Vehicles;
+using System.IdentityModel.Tokens.Jwt;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Security.Claims;
 using Xunit.Abstractions;
 
 namespace Oficina.Api.ContractTests.Domains;
@@ -97,6 +99,26 @@ public sealed class ServiceOrderTrackingTests(OficinaApiFactory factory, ITestOu
         using var client = ClientWith(TestTokens.Admin());
         var response = await client.GetAsync($"/api/v1/service-orders/track?document={ctx.Document}");
         Log("Track by document with the admin token", response);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var orders = (await response.Content.ReadFromJsonAsync<List<ServiceOrderTrackingSummaryResponse>>())!;
+        Assert.Equal([ctx.OrderId], orders.Select(order => order.Id));
+    }
+
+    [Fact]
+    public async Task Track_by_document_should_give_precedence_to_the_admin_role()
+    {
+        var ctx = await OpenOrderForCustomerAsync();
+        var token = TestTokens.Create(
+        [
+            new Claim(JwtRegisteredClaimNames.Sub, Guid.NewGuid().ToString()),
+            new Claim("role", "admin"),
+            new Claim("role", "customer")
+        ]);
+
+        using var client = ClientWith(token);
+        var response = await client.GetAsync($"/api/v1/service-orders/track?document={ctx.Document}");
+        Log("Track by document with a token that has both roles", response);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var orders = (await response.Content.ReadFromJsonAsync<List<ServiceOrderTrackingSummaryResponse>>())!;

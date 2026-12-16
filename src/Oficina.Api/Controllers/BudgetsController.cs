@@ -6,7 +6,6 @@ using Oficina.Application.Budgets.UseCases;
 using Oficina.Application.Budgets.UseCases.Queries;
 using Oficina.Application.Common;
 using Oficina.Application.ServiceOrders;
-using Oficina.Application.ServiceOrders.UseCases;
 using System.Diagnostics.CodeAnalysis;
 
 namespace Oficina.Api.Controllers;
@@ -19,24 +18,18 @@ public sealed class BudgetsController : ControllerBase
 {
     private readonly ListBudgetsUseCase _listBudgets;
     private readonly GetBudgetByIdUseCase _getBudgetById;
-    private readonly SetBudgetApprovalByBudgetIdUseCase _setBudgetApproval;
-    private readonly ApproveServiceOrderUseCase _approveServiceOrder;
-    private readonly CancelServiceOrderUseCase _cancelServiceOrder;
+    private readonly DecideBudgetUseCase _decideBudget;
     private readonly IAuthorizationService _authorization;
 
     public BudgetsController(
         ListBudgetsUseCase listBudgets,
         GetBudgetByIdUseCase getBudgetById,
-        SetBudgetApprovalByBudgetIdUseCase setBudgetApproval,
-        ApproveServiceOrderUseCase approveServiceOrder,
-        CancelServiceOrderUseCase cancelServiceOrder,
+        DecideBudgetUseCase decideBudget,
         IAuthorizationService authorization)
     {
         _listBudgets = listBudgets;
         _getBudgetById = getBudgetById;
-        _setBudgetApproval = setBudgetApproval;
-        _approveServiceOrder = approveServiceOrder;
-        _cancelServiceOrder = cancelServiceOrder;
+        _decideBudget = decideBudget;
         _authorization = authorization;
     }
 
@@ -66,6 +59,7 @@ public sealed class BudgetsController : ControllerBase
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public Task<IActionResult> Approve(Guid id, CancellationToken cancellationToken) =>
         DecideAsync(id, approved: true, cancellationToken);
 
@@ -74,6 +68,7 @@ public sealed class BudgetsController : ControllerBase
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public Task<IActionResult> Reject(Guid id, CancellationToken cancellationToken) =>
         DecideAsync(id, approved: false, cancellationToken);
 
@@ -91,10 +86,6 @@ public sealed class BudgetsController : ControllerBase
             return Forbid();
         }
 
-        await _setBudgetApproval.SetApprovalByBudgetIdAsync(id, approved, cancellationToken);
-        var decided = approved
-            ? await _approveServiceOrder.ExecuteAsync(budget.ServiceOrderId, cancellationToken)
-            : await _cancelServiceOrder.ExecuteAsync(budget.ServiceOrderId, cancellationToken);
-        return Ok(decided);
+        return Ok(await _decideBudget.ExecuteAsync(id, approved, cancellationToken));
     }
 }

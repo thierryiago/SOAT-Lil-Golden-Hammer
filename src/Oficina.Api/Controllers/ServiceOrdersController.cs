@@ -129,7 +129,7 @@ public sealed class ServiceOrdersController : ControllerBase
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<IActionResult> TrackByDocument([FromQuery] string? document, CancellationToken cancellationToken)
     {
-        if (User.IsInRole(UserRoles.Customer))
+        if (!User.IsInRole(UserRoles.Admin))
         {
             var customerId = User.CustomerId();
             return customerId is null
@@ -185,6 +185,7 @@ public sealed class ServiceOrdersController : ControllerBase
     [Authorize(Policy = AuthorizationPolicies.Admin)]
     [ProducesResponseType(typeof(ServiceOrderDetailResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Approve(Guid id, CancellationToken cancellationToken)
     {
         var service = await _approveServiceOrder.ExecuteAsync(id, cancellationToken);
@@ -195,6 +196,7 @@ public sealed class ServiceOrdersController : ControllerBase
     [Authorize(Policy = AuthorizationPolicies.Admin)]
     [ProducesResponseType(typeof(ServiceOrderDetailResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Cancel(Guid id, CancellationToken cancellationToken)
     {
         var service = await _cancelServiceOrder.ExecuteAsync(id, cancellationToken);

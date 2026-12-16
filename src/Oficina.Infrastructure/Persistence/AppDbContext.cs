@@ -1,4 +1,6 @@
+using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
+using Oficina.Application.Common;
 using Oficina.Domain.Budget;
 using Oficina.Domain.Customers;
 using Oficina.Domain.Vehicles;
@@ -14,6 +16,7 @@ namespace Oficina.Infrastructure.Persistence;
 public class AppDbContext : DbContext
 {
     private const int EnumTextMaxLength = 30;
+    private const string DeadlockDetectedSqlState = "40P01";
 
     private const string UnknownHistoryStatus = "Unknown";
 
@@ -96,7 +99,7 @@ public class AppDbContext : DbContext
                 .OnDelete(DeleteBehavior.SetNull);
             e.Property(e => e.Description).HasMaxLength(500);
             e.Property(e => e.CheckList).HasMaxLength(1000).IsRequired(false); ;
-            e.Property(e => e.Status).HasConversion<string>().HasMaxLength(EnumTextMaxLength);
+            e.Property(e => e.Status).HasConversion<string>().HasMaxLength(EnumTextMaxLength).IsConcurrencyToken();
             e.Property(e => e.CreatedAt).IsRequired();
             e.Property(e => e.TotalParts).HasColumnType("decimal(18,2)");
             e.HasIndex(e => new { e.Status, e.CreatedAt });
@@ -189,7 +192,7 @@ public class AppDbContext : DbContext
                 .OnDelete(DeleteBehavior.Restrict)
                 .IsRequired();
             e.Property(e => e.CreatedDate).IsRequired();
-            e.Property(e => e.Quantity).IsRequired();
+            e.Property(e => e.Quantity).IsRequired().IsConcurrencyToken();
             e.HasIndex(e => e.PartId).IsUnique();
             e.ToTable(t => t.HasCheckConstraint("CK_StockParts_Quantity", "\"Quantity\" >= 0"));
         });
@@ -251,6 +254,26 @@ public class AppDbContext : DbContext
             e.ToTable(t => t.HasCheckConstraint("CK_BudgetWorkshopServices_UnitPrice", "\"UnitPrice\" >= 0"));
         });
     }
+
+    public override async Task<int> SaveChangesAsync(
+        bool acceptAllChangesOnSuccess,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        }
+        catch (Exception exception) when (IsConcurrencyConflict(exception))
+        {
+            throw new ConflictException("The record was changed by another request. Reload it and try again.");
+        }
+    }
+
+    private static bool IsConcurrencyConflict(Exception? exception) =>
+        exception is not null &&
+        (exception is DbUpdateConcurrencyException ||
+         exception is DbException { SqlState: DeadlockDetectedSqlState } ||
+         IsConcurrencyConflict(exception.InnerException));
 
     private static string ToSqlList(IEnumerable<string> values) =>
         string.Join(", ", values.Select(value => $"'{value}'"));
