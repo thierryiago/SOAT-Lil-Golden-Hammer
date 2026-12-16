@@ -34,6 +34,7 @@ API REST em .NET 10 para gestão operacional de uma oficina mecânica, cobrindo 
 - [Testes](#testes)
 - [CI/CD](#cicd)
 - [LocalStack: decisão e limitações](#localstack-decisão-e-limitações)
+- [OpenTelemetry e New Relic](docs/observability.md#opentelemetry-no-new-relic)
 - [Mailpit para desenvolvimento](#mailpit-para-desenvolvimento)
 - [Arquivo de chamadas HTTP](#arquivo-de-chamadas-http)
 - [Collection das APIs](#collection-das-apis)

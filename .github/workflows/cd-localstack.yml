@@ -72,10 +72,15 @@ jobs:
         run: |
           set -euo pipefail
           echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
-          for image in api migrations; do
-            docker manifest inspect "${IMAGE_REPOSITORY}:${image}-${IMAGE_TAG}" > /dev/null \
-              || { echo "::error::Imagem ${IMAGE_REPOSITORY}:${image}-${IMAGE_TAG} não encontrada. Rode o publish-images."; exit 1; }
-          done
+          manifest=$(docker buildx imagetools inspect "${IMAGE_REPOSITORY}:api-${IMAGE_TAG}")
+          api_digest=$(awk '$1 == "Digest:" && !found { print $2; found = 1 }' <<< "$manifest")
+          if ! [[ "$api_digest" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+            echo "::error::Não foi possível resolver o digest da imagem da API. Confira a tag publicada."
+            exit 1
+          fi
+          echo "API_IMAGE_DIGEST=${api_digest}" >> "$GITHUB_ENV"
+          docker manifest inspect "${IMAGE_REPOSITORY}:migrations-${IMAGE_TAG}" > /dev/null \
+            || { echo "::error::Imagem de migrations não encontrada. Rode o publish-images."; exit 1; }
           docker logout
 
       - name: Subir o LocalStack
@@ -120,15 +125,6 @@ jobs:
           terraform -chdir=infra apply -input=false -auto-approve
           docker ps --format '{{.Names}}' | grep k3d-oficina-local
 
-      - name: Fixar as tags nos overlays
-        # Só na cópia do runner; o commit continua com as tags versionadas.
-        run: |
-          set -euo pipefail
-          (cd k8s/overlays/localstack && kustomize edit set image "oficina-api=${IMAGE_REPOSITORY}:api-${IMAGE_TAG}")
-          (cd k8s/overlays/localstack/migrations && kustomize edit set image "oficina-migrations=${IMAGE_REPOSITORY}:migrations-${IMAGE_TAG}")
-          kubectl kustomize k8s/overlays/localstack | grep -E 'image: '
-          kubectl kustomize k8s/overlays/localstack/migrations | grep -E 'image: '
-
       - name: Kubeconfig
         shell: pwsh
         run: |
@@ -164,13 +160,9 @@ jobs:
           $ErrorActionPreference = "Stop"
           ./k8s/scripts/create-secrets.ps1 -DbHost $env:LOCALSTACK_CLUSTER_IP
           ./k8s/scripts/create-pull-secret.ps1
-          ./k8s/scripts/run-migrations.ps1
+          ./k8s/scripts/run-migrations.ps1 -ImageTag $env:IMAGE_TAG
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          kubectl apply -k k8s/overlays/localstack
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          kubectl -n oficina rollout status deployment/oficina-api --timeout=300s
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          kubectl -n oficina rollout status deployment/mailpit --timeout=180s
+          ./k8s/scripts/deploy-api.ps1 -ImageTag $env:IMAGE_TAG -ImageDigest $env:API_IMAGE_DIGEST
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Smoke test

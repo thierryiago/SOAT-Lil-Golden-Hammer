@@ -19,6 +19,8 @@ configMapGenerator:
     behavior: merge
     literals:
       - ASPNETCORE_ENVIRONMENT=Production
+      - Telemetry__Environment=local
+      - Telemetry__ExportEnabled=false
       # Endereço público da API = o do kubectl port-forward (o EXTERNAL-IP do LoadBalancer fica <pending> no k3d
       # do LocalStack). É o que aparece nos links de aprovação/rejeição dos e-mails.
       - App__PublicBaseUrl=http://localhost:8080

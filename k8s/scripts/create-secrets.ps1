@@ -11,6 +11,7 @@
 #   Jwt__SigningKey               variável Jwt__SigningKey (>= 32 bytes)
 #   Webhooks__BudgetDecisionToken variável Webhooks__BudgetDecisionToken
 #   Smtp__Username/Smtp__Password variáveis opcionais (omitidas se ausentes)
+#   Telemetry__ApiKey             variável opcional ou chave já presente no Secret
 param(
     [string]$Namespace = "oficina",
     # Host do RDS visto de dentro do pod. O endpoint do output do Terraform é "localhost" (o do host);
@@ -80,6 +81,9 @@ $values["Webhooks__BudgetDecisionToken"] = $hook
 # --- SMTP opcional (só com provedor real) ---
 if ($env:Smtp__Username) { $values["Smtp__Username"] = $env:Smtp__Username }
 if ($env:Smtp__Password) { $values["Smtp__Password"] = $env:Smtp__Password }
+
+$telemetryApiKey = Resolve-Value "Telemetry__ApiKey" $env:Telemetry__ApiKey
+if ($telemetryApiKey) { $values["Telemetry__ApiKey"] = $telemetryApiKey }
 
 if ($DryRun) {
     Write-Host "# DryRun: Secret '$secretName' no namespace '$Namespace' (valores mascarados)"

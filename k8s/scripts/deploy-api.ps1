@@ -2,10 +2,15 @@
 # o rollout. Sai com código != 0 se um pod travar (ex.: imagem sem permissão de pull) ou estourar o tempo.
 # Uso: .\k8s\scripts\deploy-api.ps1 [-ImageTag <sha7|latest>]   (rode depois do run-migrations.ps1)
 #   -ImageTag: tag publicada pelo publish-images.yml, sem o prefixo "api-". Padrão: latest (última da main).
+#   -ImageDigest: digest já resolvido pelo CI. Sem ele, o script consulta o registry via Docker Buildx.
+#   -ExportTelemetry: ativa o envio ao New Relic. Requer Telemetry__ApiKey no Secret oficina-secrets.
 param(
     [string]$Namespace = "oficina",
     [ValidatePattern('^[A-Za-z0-9._-]{1,100}$')]
     [string]$ImageTag = "latest",
+    [ValidatePattern('^sha256:[0-9a-f]{64}$')]
+    [string]$ImageDigest,
+    [switch]$ExportTelemetry,
     [int]$TimeoutSeconds = 300
 )
 
@@ -19,14 +24,26 @@ Assert-RequiredSecrets -Namespace $Namespace -SecretsWithCreator @{
     "dockerhub-pull"  = "k8s/scripts/create-pull-secret.ps1"
 }
 
-Invoke-OverlayApplyWithImageTag -RepositoryRoot $root -OverlayPathFromK8s "overlays/localstack" `
-    -Component "api" -ImageTag $ImageTag
-
-# Com "latest" a spec não muda entre publicações, então o apply sozinho não troca os pods.
-if ($ImageTag -eq "latest") {
-    kubectl -n $Namespace rollout restart "deployment/$deployment" | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "Falha ao reiniciar o Deployment $deployment." }
+if ($ExportTelemetry) {
+    $telemetryKey = kubectl -n $Namespace get secret oficina-secrets -o 'jsonpath={.data.Telemetry__ApiKey}'
+    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($telemetryKey)) {
+        throw "Configure Telemetry__ApiKey no Secret oficina-secrets antes de ativar a exportação."
+    }
 }
+
+if (-not $ImageDigest) {
+    $imageTagReference = "${script:ImageRepository}:api-$ImageTag"
+    $manifest = docker buildx imagetools inspect $imageTagReference
+    if ($LASTEXITCODE -ne 0) { throw "Falha ao inspecionar $imageTagReference no Docker Hub." }
+    $digestLine = $manifest | Select-String -CaseSensitive '^Digest:\s+(sha256:[0-9a-f]{64})\s*$' | Select-Object -First 1
+    if (-not $digestLine) {
+        throw "Não foi possível resolver o digest de $imageTagReference. Verifique a tag e o login no Docker Hub."
+    }
+    $ImageDigest = $digestLine.Matches[0].Groups[1].Value
+}
+
+Invoke-OverlayApplyWithImageTag -RepositoryRoot $root -OverlayPathFromK8s "overlays/localstack" `
+    -Component "api" -ImageTag $ImageTag -ImageDigest $ImageDigest -ExportTelemetry:$ExportTelemetry
 
 function Wait-DeploymentRollout {
     param([string]$Name, [string]$Selector)
