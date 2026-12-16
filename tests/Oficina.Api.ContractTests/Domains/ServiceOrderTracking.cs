@@ -1,4 +1,3 @@
-using Oficina.Api.Authentication;
 using Oficina.Api.ContractTests.Infrastructure;
 using Oficina.Application.Customers;
 using Oficina.Application.ServiceOrders;
@@ -10,89 +9,146 @@ using Xunit.Abstractions;
 
 namespace Oficina.Api.ContractTests.Domains;
 
-// Design confirmed for the client-facing tracking endpoint (docs/analise-gaps-e-cenarios-faltantes.md,
-// item A / 1.1): GET /api/v1/service-orders/{id}/track?document={cpfOuCnpj}, anonymous, identifying the
-// customer by service order id + CPF/CNPJ. It does not exist yet - this file only documents the expected
-// contract with tests. DO NOT implement the endpoint here; these tests are deliberately red until it is.
 public sealed class ServiceOrderTrackingTests(OficinaApiFactory factory, ITestOutputHelper output)
     : IClassFixture<OficinaApiFactory>
 {
     private static int _documentCounter;
 
-    private readonly HttpClient _client = factory.CreateClient();
-
-    // DELIBERATELY RED: GET /api/v1/service-orders/{id}/track?document=... does not exist yet.
-    // Once implemented, this must return 200 with the order's status when id + document match.
     [Fact]
-    public async Task Track_should_return_order_status_when_document_matches_without_a_token()
+    public async Task Track_should_return_the_customer_own_order_with_a_customer_token()
     {
         var ctx = await OpenOrderForCustomerAsync();
 
-        using var anonymousClient = factory.CreateClient();
-        var response = await anonymousClient.GetAsync(
-            $"/api/v1/service-orders/{ctx.OrderId}/track?document={ctx.Document}");
-        Log("Track own order by id + correct document (no Authorization header sent)", response);
+        using var client = ClientWith(TestTokens.Customer(ctx.CustomerId));
+        var response = await client.GetAsync($"/api/v1/service-orders/{ctx.OrderId}/track");
+        Log("Track own order with the customer token", response);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var tracking = (await response.Content.ReadFromJsonAsync<ServiceOrderTrackingResponse>())!;
+        Assert.Equal(ctx.OrderId, tracking.Id);
     }
 
-    // DELIBERATELY RED today only in the sense that the endpoint returns 404 for every call
-    // (route missing) - once implemented, this must keep returning 404 for a wrong document,
-    // without leaking whether the order exists.
     [Fact]
-    public async Task Track_should_return_not_found_when_document_does_not_match_the_order_customer()
+    public async Task Track_should_be_forbidden_for_another_customer_order()
     {
         var ctx = await OpenOrderForCustomerAsync();
-        var wrongDocument = TestDocuments.ValidCpf(Interlocked.Increment(ref _documentCounter) + 900_000);
 
-        using var anonymousClient = factory.CreateClient();
-        var response = await anonymousClient.GetAsync(
-            $"/api/v1/service-orders/{ctx.OrderId}/track?document={wrongDocument}");
-        Log("Track existing order with the wrong document (must not leak that the order exists)", response);
+        using var client = ClientWith(TestTokens.Customer(Guid.NewGuid()));
+        var response = await client.GetAsync($"/api/v1/service-orders/{ctx.OrderId}/track");
+        Log("Track an order that belongs to another customer", response);
 
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 
     [Fact]
     public async Task Track_should_return_not_found_for_unknown_order_id()
     {
-        var document = TestDocuments.ValidCpf(Interlocked.Increment(ref _documentCounter) + 900_000);
-
-        using var anonymousClient = factory.CreateClient();
-        var response = await anonymousClient.GetAsync(
-            $"/api/v1/service-orders/{Guid.NewGuid()}/track?document={document}");
+        using var client = ClientWith(TestTokens.Customer(Guid.NewGuid()));
+        var response = await client.GetAsync($"/api/v1/service-orders/{Guid.NewGuid()}/track");
         Log("Track an order id that does not exist", response);
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
-    // DELIBERATELY RED: confirms the endpoint stays anonymous (no Authorization header, no 401)
-    // once implemented. Today it 404s regardless of the header because the route does not exist.
     [Fact]
-    public async Task Track_should_not_require_an_authorization_header()
+    public async Task Track_should_require_a_token()
     {
         var ctx = await OpenOrderForCustomerAsync();
 
         using var anonymousClient = factory.CreateClient();
-        Assert.Null(anonymousClient.DefaultRequestHeaders.Authorization);
+        var response = await anonymousClient.GetAsync($"/api/v1/service-orders/{ctx.OrderId}/track");
+        Log("Track without an Authorization header", response);
 
-        var response = await anonymousClient.GetAsync(
-            $"/api/v1/service-orders/{ctx.OrderId}/track?document={ctx.Document}");
-        Log("Track without ever sending an Authorization header", response);
-
-        Assert.NotEqual(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
-    private sealed record TrackingContext(Guid OrderId, string Document);
+    [Fact]
+    public async Task Track_should_return_any_order_with_an_admin_token()
+    {
+        var ctx = await OpenOrderForCustomerAsync();
+
+        using var client = ClientWith(TestTokens.Admin());
+        var response = await client.GetAsync($"/api/v1/service-orders/{ctx.OrderId}/track");
+        Log("Track any order with the admin token", response);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Track_by_document_should_list_only_the_customer_own_orders_and_ignore_the_document()
+    {
+        var own = await OpenOrderForCustomerAsync();
+        var other = await OpenOrderForCustomerAsync();
+
+        using var client = ClientWith(TestTokens.Customer(own.CustomerId));
+        var response = await client.GetAsync($"/api/v1/service-orders/track?document={other.Document}");
+        Log("Track by document with a customer token and another customer's document", response);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var orders = (await response.Content.ReadFromJsonAsync<List<ServiceOrderTrackingSummaryResponse>>())!;
+        Assert.Equal([own.OrderId], orders.Select(order => order.Id));
+    }
+
+    [Fact]
+    public async Task Track_by_document_should_list_the_document_orders_with_an_admin_token()
+    {
+        var ctx = await OpenOrderForCustomerAsync();
+
+        using var client = ClientWith(TestTokens.Admin());
+        var response = await client.GetAsync($"/api/v1/service-orders/track?document={ctx.Document}");
+        Log("Track by document with the admin token", response);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var orders = (await response.Content.ReadFromJsonAsync<List<ServiceOrderTrackingSummaryResponse>>())!;
+        Assert.Equal([ctx.OrderId], orders.Select(order => order.Id));
+    }
+
+    [Fact]
+    public async Task Track_by_document_should_require_the_document_with_an_admin_token()
+    {
+        using var client = ClientWith(TestTokens.Admin());
+        var response = await client.GetAsync("/api/v1/service-orders/track");
+        Log("Track by document with the admin token and no document", response);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Track_by_document_should_be_forbidden_for_a_customer_token_without_a_customer_id()
+    {
+        using var client = ClientWith(TestTokens.CustomerWithSubject("not-a-customer-id"));
+        var response = await client.GetAsync($"/api/v1/service-orders/track?document={TestDocuments.ValidCpf(1)}");
+        Log("Track by document with a customer token whose subject is not a customer id", response);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Track_by_document_should_require_a_token()
+    {
+        using var anonymousClient = factory.CreateClient();
+        var response = await anonymousClient.GetAsync($"/api/v1/service-orders/track?document={TestDocuments.ValidCpf(1)}");
+        Log("Track by document without an Authorization header", response);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    private sealed record TrackingContext(Guid CustomerId, Guid OrderId, string Document);
+
+    private HttpClient ClientWith(string token)
+    {
+        var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return client;
+    }
 
     private async Task<TrackingContext> OpenOrderForCustomerAsync()
     {
-        await AuthenticateAsync();
-
+        using var admin = ClientWith(TestTokens.Admin());
         var sequence = Interlocked.Increment(ref _documentCounter);
         var document = TestDocuments.ValidCpf(sequence);
 
-        var customerResponse = await _client.PostAsJsonAsync("/api/v1/customers", new
+        var customerResponse = await admin.PostAsJsonAsync("/api/v1/customers", new
         {
             name = "Tracking Customer",
             email = $"tracking.{sequence}@example.com",
@@ -102,7 +158,7 @@ public sealed class ServiceOrderTrackingTests(OficinaApiFactory factory, ITestOu
         customerResponse.EnsureSuccessStatusCode();
         var customer = (await customerResponse.Content.ReadFromJsonAsync<CustomerResponse>())!;
 
-        var vehicleResponse = await _client.PostAsJsonAsync("/api/v1/vehicles", new
+        var vehicleResponse = await admin.PostAsJsonAsync("/api/v1/vehicles", new
         {
             customerId = customer.Id,
             plate = $"TRK{sequence:0000}",
@@ -114,28 +170,16 @@ public sealed class ServiceOrderTrackingTests(OficinaApiFactory factory, ITestOu
         vehicleResponse.EnsureSuccessStatusCode();
         var vehicle = (await vehicleResponse.Content.ReadFromJsonAsync<VehicleResponse>())!;
 
-        var openResponse = await _client.PostAsJsonAsync("/api/v1/service-orders", new
+        var openResponse = await admin.PostAsJsonAsync("/api/v1/service-orders", new
         {
             customerId = customer.Id,
             vehicleId = vehicle.Id,
-            description = "Order used to test the future client-facing tracking endpoint"
+            description = "Order used to test the customer tracking endpoint"
         });
         openResponse.EnsureSuccessStatusCode();
         var order = (await openResponse.Content.ReadFromJsonAsync<ServiceOrderDetailResponse>())!;
 
-        return new TrackingContext(order.Id, document);
-    }
-
-    private async Task AuthenticateAsync()
-    {
-        if (_client.DefaultRequestHeaders.Authorization is not null)
-        {
-            return;
-        }
-
-        var tokenResponse = await _client.PostAsync("/api/v1/auth/token", content: null);
-        var accessToken = (await tokenResponse.Content.ReadFromJsonAsync<AccessTokenResponse>())!.AccessToken;
-        _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        return new TrackingContext(customer.Id, order.Id, document);
     }
 
     private void Log(string scenario, HttpResponseMessage response) =>

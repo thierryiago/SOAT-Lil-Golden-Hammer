@@ -1,3 +1,6 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 using Oficina.Api.Authentication;
 using Oficina.Api.ContractTests.Infrastructure;
 using System.Net;
@@ -8,9 +11,8 @@ using Xunit.Abstractions;
 namespace Oficina.Api.ContractTests.Contracts;
 
 // Covers docs/analise-gaps-e-cenarios-faltantes.md, section 2.1 (items 1-5): the security/authorization
-// boundary of the API as it stands today. NotificationsController is intentionally anonymous
-// (confirmed 2026-08-27, so the customer can receive notifications without an administrative
-// credential); BudgetsController, MetricsController and SchedulesController are administrative and
+// boundary of the API as it stands today. BudgetsController, MetricsController, SchedulesController and
+// NotificationsController are administrative and
 // require a token (Budgets gained [Authorize] in ARCH-25); and the technical token issued by
 // /auth/token carries role=admin, so it can call any administrative endpoint (customer tokens are
 // covered by CustomerAuthorizationTests). These tests lock in that behavior as a guard against
@@ -43,18 +45,17 @@ public sealed class AnonymousEndpointsTests(OficinaApiFactory factory, ITestOutp
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
-    // Item 2 - POST /api/v1/notifications/email without a token.
     [Fact]
-    public async Task Send_email_notification_should_work_without_a_token_by_design()
+    public async Task Send_email_notification_without_token_should_return_unauthorized()
     {
         using var client = factory.CreateClient();
 
         var response = await client.PostAsJsonAsync(
             "/api/v1/notifications/email",
             new { email = "anonymous.notification@example.com" });
-        Log("POST /api/v1/notifications/email (no Authorization header) - intentionally anonymous", response);
+        Log("POST /api/v1/notifications/email (no Authorization header)", response);
 
-        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
     // Item 3 - GET /api/v1/metrics/... without a token must be 401 (administrative route).
@@ -106,6 +107,22 @@ public sealed class AnonymousEndpointsTests(OficinaApiFactory factory, ITestOutp
         var deleteResponse = await client.DeleteAsync($"/api/v1/mechanics/{mechanicId}");
         Log("Delete (destructive, administrative) the same mechanic with the same generic token", deleteResponse);
         Assert.Equal(HttpStatusCode.NoContent, deleteResponse.StatusCode);
+    }
+
+    [Fact]
+    public void Only_swagger_redirect_token_issuance_and_health_checks_should_be_anonymous()
+    {
+        var anonymousRoutes = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints
+            .OfType<RouteEndpoint>()
+            .Where(endpoint => endpoint.Metadata.GetMetadata<IAllowAnonymous>() is not null
+                || endpoint.Metadata.GetMetadata<IAuthorizeData>() is null)
+            .Select(endpoint => endpoint.RoutePattern.RawText!.TrimStart('/'))
+            .Distinct()
+            .Order()
+            .ToList();
+        output.WriteLine(string.Join(Environment.NewLine, anonymousRoutes));
+
+        Assert.Equal(["", "api/v1/auth/token", "health", "health/live", "health/ready"], anonymousRoutes);
     }
 
     private sealed record MechanicIdOnly(Guid Id);

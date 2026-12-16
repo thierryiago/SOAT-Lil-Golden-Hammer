@@ -39,7 +39,7 @@ public sealed partial class ServiceOrderContractTests
         Assert.Contains($"Status atual: {statusName}", body);
         Assert.Equal(status == ServiceOrderStatus.AwaitingApproval, email.IsHtml);
         if (status == ServiceOrderStatus.AwaitingApproval)
-            Assert.Contains("approveBudget?budgetId=", email.Body);
+            Assert.Matches(@"/api/v1/budgets/[0-9a-fA-F-]{36}/approve", email.Body);
         if (status == ServiceOrderStatus.Finalized)
             Assert.Equal("Veículo pronto para retirada", email.Subject);
     }

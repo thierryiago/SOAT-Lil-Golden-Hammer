@@ -102,20 +102,47 @@ public sealed class ServiceOrdersController : ControllerBase
     }
 
     [HttpGet("{id:guid}/track", Name = "TrackServiceOrder")]
-    [AllowAnonymous]
     [ProducesResponseType(typeof(ServiceOrderTrackingResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> Track(Guid id, [FromQuery] string document, CancellationToken cancellationToken)
+    public async Task<IActionResult> Track(Guid id, CancellationToken cancellationToken)
     {
-        var result = await _trackServiceOrder.ExecuteAsync(id, document, cancellationToken);
+        var serviceOrder = await _getServiceOrderById.ExecuteAsync(id, cancellationToken);
+        if (serviceOrder is null)
+        {
+            return NotFound();
+        }
+
+        var ownership = await _authorization.AuthorizeAsync(User, serviceOrder.CustomerId, AuthorizationPolicies.CustomerOwnership);
+        if (!ownership.Succeeded)
+        {
+            return Forbid();
+        }
+
+        var result = await _trackServiceOrder.ExecuteAsync(id, cancellationToken);
         return result is null ? NotFound() : Ok(result);
     }
 
     [HttpGet("track", Name = "TrackServiceOrdersByDocument")]
-    [AllowAnonymous]
     [ProducesResponseType(typeof(IReadOnlyCollection<ServiceOrderTrackingSummaryResponse>), StatusCodes.Status200OK)]
-    public async Task<IActionResult> TrackByDocument([FromQuery] string document, CancellationToken cancellationToken)
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> TrackByDocument([FromQuery] string? document, CancellationToken cancellationToken)
     {
+        if (User.IsInRole(UserRoles.Customer))
+        {
+            var customerId = User.CustomerId();
+            return customerId is null
+                ? Forbid()
+                : Ok(await _trackServiceOrdersByDocument.ExecuteForCustomerAsync(customerId.Value, cancellationToken));
+        }
+
+        if (string.IsNullOrWhiteSpace(document))
+        {
+            ModelState.AddModelError(nameof(document), "The document is required for an administrative token.");
+            return ValidationProblem(ModelState);
+        }
+
         var result = await _trackServiceOrdersByDocument.ExecuteAsync(document, cancellationToken);
         return Ok(result);
     }

@@ -262,19 +262,18 @@ public sealed class BudgetTests(OficinaApiFactory factory, ITestOutputHelper out
         Assert.Contains("500.00", sentEmail.Body);
     }
 
-    // chore/budget-decision: the budget-awaiting-approval e-mail now carries approve/reject links
-    // pointing to the anonymous GET endpoints in NotificationsController. These tests reproduce the
-    // client's journey: advance an order to AwaitingApproval, extract the budgetId from the captured
-    // e-mail link and then hit the endpoints without any authentication token.
     [Fact]
-    public async Task Approve_budget_link_should_approve_budget_and_advance_the_service_order()
+    public async Task Customer_should_approve_own_budget_and_advance_the_service_order()
     {
         await AuthenticateAsync();
         var (serviceOrder, budgetId) = await CreateOrderAwaitingApprovalWithBudgetEmailAsync("approve.link");
+        using var customer = ClientWith(TestTokens.Customer(serviceOrder.CustomerId));
 
-        var approveResponse = await _client.GetAsync($"/api/v1/notifications/approveBudget?budgetId={budgetId}");
-        Log("Approve budget via the e-mail link (no authentication token)", approveResponse);
+        var approveResponse = await customer.PostAsync($"/api/v1/budgets/{budgetId}/approve", content: null);
+        Log("Approve own budget with the customer token", approveResponse);
         Assert.Equal(HttpStatusCode.OK, approveResponse.StatusCode);
+        var approvedOrder = (await approveResponse.Content.ReadFromJsonAsync<ServiceOrderDetailResponse>())!;
+        Assert.Equal(nameof(ServiceOrderStatus.InExecution), approvedOrder.Status);
 
         var budgetResponse = await _client.GetAsync($"/api/v1/budgets/{budgetId}");
         budgetResponse.EnsureSuccessStatusCode();
@@ -288,19 +287,20 @@ public sealed class BudgetTests(OficinaApiFactory factory, ITestOutputHelper out
         Assert.Single(OficinaApiFactory.FakeEmailTransport.SentEmails, email =>
             email.Body.Contains(serviceOrder.Id.ToString()) && email.Body.Contains("Status atual: Em execução"));
 
-        var secondClickResponse = await _client.GetAsync($"/api/v1/notifications/approveBudget?budgetId={budgetId}");
-        Log("Approve the same budget a second time (simulated double click)", secondClickResponse);
-        Assert.Equal(HttpStatusCode.BadRequest, secondClickResponse.StatusCode);
+        var secondResponse = await customer.PostAsync($"/api/v1/budgets/{budgetId}/approve", content: null);
+        Log("Approve the same budget a second time", secondResponse);
+        Assert.Equal(HttpStatusCode.BadRequest, secondResponse.StatusCode);
     }
 
     [Fact]
-    public async Task Reject_budget_link_should_reject_budget_and_cancel_the_service_order()
+    public async Task Customer_should_reject_own_budget_and_cancel_the_service_order()
     {
         await AuthenticateAsync();
         var (serviceOrder, budgetId) = await CreateOrderAwaitingApprovalWithBudgetEmailAsync("reject.link");
+        using var customer = ClientWith(TestTokens.Customer(serviceOrder.CustomerId));
 
-        var rejectResponse = await _client.GetAsync($"/api/v1/notifications/rejectBudget?budgetId={budgetId}");
-        Log("Reject budget via the e-mail link (no authentication token)", rejectResponse);
+        var rejectResponse = await customer.PostAsync($"/api/v1/budgets/{budgetId}/reject", content: null);
+        Log("Reject own budget with the customer token", rejectResponse);
         Assert.Equal(HttpStatusCode.OK, rejectResponse.StatusCode);
 
         var budgetResponse = await _client.GetAsync($"/api/v1/budgets/{budgetId}");
@@ -314,6 +314,82 @@ public sealed class BudgetTests(OficinaApiFactory factory, ITestOutputHelper out
         Assert.Equal(nameof(ServiceOrderStatus.Rejected), order.Status);
         Assert.Single(OficinaApiFactory.FakeEmailTransport.SentEmails, email =>
             email.Body.Contains(serviceOrder.Id.ToString()) && email.Body.Contains("Status atual: Rejeitada"));
+    }
+
+    [Theory]
+    [InlineData("approve")]
+    [InlineData("reject")]
+    public async Task Customer_should_be_forbidden_from_deciding_another_customer_budget(string decision)
+    {
+        await AuthenticateAsync();
+        var (serviceOrder, budgetId) = await CreateOrderAwaitingApprovalWithBudgetEmailAsync($"forbidden.{decision}");
+        using var anotherCustomer = ClientWith(TestTokens.Customer(Guid.NewGuid()));
+
+        var response = await anotherCustomer.PostAsync($"/api/v1/budgets/{budgetId}/{decision}", content: null);
+        Log($"Decide ({decision}) another customer's budget", response);
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+
+        var budget = (await _client.GetFromJsonAsync<BudgetResponse>($"/api/v1/budgets/{budgetId}"))!;
+        Assert.Null(budget.IsApproved);
+        var order = (await _client.GetFromJsonAsync<ServiceOrderDetailResponse>($"/api/v1/service-orders/{serviceOrder.Id}"))!;
+        Assert.Equal(nameof(ServiceOrderStatus.AwaitingApproval), order.Status);
+    }
+
+    [Theory]
+    [InlineData("approve")]
+    [InlineData("reject")]
+    public async Task Budget_decision_should_require_a_token(string decision)
+    {
+        await AuthenticateAsync();
+        var (_, budgetId) = await CreateOrderAwaitingApprovalWithBudgetEmailAsync($"anonymous.{decision}");
+        using var anonymous = factory.CreateClient();
+
+        var response = await anonymous.PostAsync($"/api/v1/budgets/{budgetId}/{decision}", content: null);
+        Log($"Decide ({decision}) a budget without an Authorization header", response);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Budget_decision_should_return_not_found_for_unknown_budget()
+    {
+        using var customer = ClientWith(TestTokens.Customer(Guid.NewGuid()));
+
+        var response = await customer.PostAsync($"/api/v1/budgets/{Guid.NewGuid()}/approve", content: null);
+        Log("Approve a budget that does not exist", response);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Admin_should_decide_any_customer_budget()
+    {
+        await AuthenticateAsync();
+        var (_, budgetId) = await CreateOrderAwaitingApprovalWithBudgetEmailAsync("admin.decision");
+
+        var response = await _client.PostAsync($"/api/v1/budgets/{budgetId}/approve", content: null);
+        Log("Approve a customer's budget with the admin token", response);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Customer_should_be_forbidden_from_listing_and_reading_budgets()
+    {
+        using var customer = ClientWith(TestTokens.Customer(Guid.NewGuid()));
+
+        var list = await customer.GetAsync("/api/v1/budgets?page=1&pageSize=20");
+        var byId = await customer.GetAsync($"/api/v1/budgets/{Guid.NewGuid()}");
+
+        Assert.Equal(HttpStatusCode.Forbidden, list.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, byId.StatusCode);
+    }
+
+    private HttpClient ClientWith(string token)
+    {
+        var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return client;
     }
 
     private async Task<(ServiceOrderDetailResponse Order, Guid BudgetId)> CreateOrderAwaitingApprovalWithBudgetEmailAsync(
@@ -391,7 +467,7 @@ public sealed class BudgetTests(OficinaApiFactory factory, ITestOutputHelper out
         var sentEmail = OficinaApiFactory.FakeEmailTransport.SentEmails
             .SingleOrDefault(email => email.Recipient == customerEmail && email.Subject.Contains("Orçamento aguardando aprovação"));
         Assert.NotNull(sentEmail);
-        var budgetIdMatch = Regex.Match(sentEmail!.Body, @"approveBudget\?budgetId=([0-9a-fA-F-]{36})");
+        var budgetIdMatch = Regex.Match(sentEmail!.Body, @"/api/v1/budgets/([0-9a-fA-F-]{36})/approve");
         Assert.True(budgetIdMatch.Success);
 
         return (serviceOrder, Guid.Parse(budgetIdMatch.Groups[1].Value));
