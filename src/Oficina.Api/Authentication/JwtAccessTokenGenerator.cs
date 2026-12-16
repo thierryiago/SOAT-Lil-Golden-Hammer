@@ -21,6 +21,7 @@ public sealed class JwtAccessTokenGenerator(
         var claims = new[]
         {
             new Claim(JwtRegisteredClaimNames.Sub, "oficina-admin"),
+            new Claim(UserRoles.ClaimType, UserRoles.Admin),
             new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
             new Claim(JwtRegisteredClaimNames.Iat, now.ToUnixTimeSeconds().ToString(), ClaimValueTypes.Integer64)
         };

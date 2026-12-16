@@ -11,7 +11,7 @@ public sealed class TokenEndpointTests(OficinaApiFactory factory) : IClassFixtur
     private readonly HttpClient _client = factory.CreateClient();
 
     [Fact]
-    public async Task Token_endpoint_should_issue_a_basic_jwt_without_credentials()
+    public async Task Token_endpoint_should_issue_an_admin_jwt_without_credentials()
     {
         var response = await _client.PostAsync("/api/v1/auth/token", content: null);
         var tokenResponse = await response.Content.ReadFromJsonAsync<AccessTokenResponse>();
@@ -25,6 +25,6 @@ public sealed class TokenEndpointTests(OficinaApiFactory factory) : IClassFixtur
         Assert.Equal(OficinaApiFactory.JwtIssuer, token.Issuer);
         Assert.Contains(OficinaApiFactory.JwtAudience, token.Audiences);
         Assert.Equal("oficina-admin", token.Subject);
-        Assert.DoesNotContain(token.Claims, claim => claim.Type is "role" or "roles");
+        Assert.Equal("admin", Assert.Single(token.Claims, claim => claim.Type is "role" or "roles").Value);
     }
 }

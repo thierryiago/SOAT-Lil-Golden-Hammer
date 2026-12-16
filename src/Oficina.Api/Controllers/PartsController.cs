@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Oficina.Api.Authentication;
 using Oficina.Application.Common;
 using Oficina.Application.Parts;
 using Oficina.Application.Parts.UseCases;
@@ -9,7 +10,7 @@ using System.Diagnostics.CodeAnalysis;
 namespace Oficina.Api.Controllers;
 
 [ApiController]
-[Authorize]
+[Authorize(Policy = AuthorizationPolicies.Admin)]
 [Route("api/v1/parts")]
 [ExcludeFromCodeCoverage]
 public sealed class PartsController : ControllerBase

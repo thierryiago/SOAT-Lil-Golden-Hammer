@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Oficina.Api.Authentication;
 using Oficina.Application.Budgets;
 using Oficina.Application.Budgets.UseCases.Queries;
 using Oficina.Application.Common;
@@ -9,7 +10,7 @@ namespace Oficina.Api.Controllers;
 
 [ApiController]
 [Route("api/v1/budgets")]
-[Authorize]
+[Authorize(Policy = AuthorizationPolicies.Admin)]
 [ExcludeFromCodeCoverage]
 public sealed class BudgetsController : ControllerBase
 {

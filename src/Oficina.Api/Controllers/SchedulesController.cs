@@ -1,5 +1,6 @@
 ﻿using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Oficina.Api.Authentication;
 using Oficina.Application.ServiceOrders;
 using Oficina.Application.ServiceOrders.UseCases.Queries;
 using System.Diagnostics.CodeAnalysis;
@@ -8,7 +9,7 @@ namespace Oficina.Api.Controllers;
 
 
 [ApiController]
-[Authorize]
+[Authorize(Policy = AuthorizationPolicies.Admin)]
 [Route("api/v1/schedules")]
 [ExcludeFromCodeCoverage]
 public class SchedulesController : ControllerBase

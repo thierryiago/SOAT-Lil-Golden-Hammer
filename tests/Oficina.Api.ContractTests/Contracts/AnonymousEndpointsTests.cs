@@ -11,8 +11,9 @@ namespace Oficina.Api.ContractTests.Contracts;
 // boundary of the API as it stands today. NotificationsController is intentionally anonymous
 // (confirmed 2026-08-27, so the customer can receive notifications without an administrative
 // credential); BudgetsController, MetricsController and SchedulesController are administrative and
-// require a token (Budgets gained [Authorize] in ARCH-25); and there is no RBAC at all - any valid
-// token can call any administrative endpoint. These tests lock in that behavior as a guard against
+// require a token (Budgets gained [Authorize] in ARCH-25); and the technical token issued by
+// /auth/token carries role=admin, so it can call any administrative endpoint (customer tokens are
+// covered by CustomerAuthorizationTests). These tests lock in that behavior as a guard against
 // accidental regression in either direction.
 public sealed class AnonymousEndpointsTests(OficinaApiFactory factory, ITestOutputHelper output)
     : IClassFixture<OficinaApiFactory>
@@ -80,19 +81,18 @@ public sealed class AnonymousEndpointsTests(OficinaApiFactory factory, ITestOutp
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
-    // Item 5 - there is no RBAC: any token issued by the anonymous /auth/token endpoint (no
-    // credentials, no role claims) can perform any administrative operation, including a
-    // destructive one. This documents a conscious MVP limitation and guards against a future
-    // change silently adding roles without updating this test.
+    // Item 5 - the token issued by the anonymous /auth/token endpoint (no credentials yet, see
+    // AUTH-3) carries role=admin and can perform any administrative operation, including a
+    // destructive one.
     [Fact]
-    public async Task Any_valid_token_should_be_able_to_perform_any_administrative_operation()
+    public async Task Technical_token_should_be_able_to_perform_any_administrative_operation()
     {
         using var client = factory.CreateClient();
 
         var tokenResponse = await client.PostAsync("/api/v1/auth/token", content: null);
         var accessToken = (await tokenResponse.Content.ReadFromJsonAsync<AccessTokenResponse>())!.AccessToken;
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
-        Log("Issue token (no credentials/role claims required)", tokenResponse);
+        Log("Issue technical token (no credentials required, role=admin)", tokenResponse);
 
         // Opening a service order, deleting a customer, adjusting stock... any administrative
         // action is reachable with the exact same token. Here: create then delete a mechanic.
