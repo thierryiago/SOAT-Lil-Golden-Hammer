@@ -64,6 +64,9 @@ services:
       Smtp__Username: ${Smtp__Username:-}
       Smtp__Password: ${Smtp__Password:-}
       Webhooks__BudgetDecisionToken: ${Webhooks__BudgetDecisionToken:-}
+      Telemetry__Environment: local
+      Telemetry__ExportEnabled: ${Telemetry__ExportEnabled:-false}
+      Telemetry__ApiKey: ${Telemetry__ApiKey:-}
     ports:
       - "8080:8080"
     healthcheck:

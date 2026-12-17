@@ -74,3 +74,66 @@ A validação futura deverá enviar uma requisição pelo Gateway e localizar o 
 ## Verificação
 
 `dotnet test Oficina.sln` cobre o middleware, a saída JSON do stdout, os níveis configuráveis, os diagnósticos sanitizados e a propagação HTTP via `IHttpClientFactory`. Os testes de SMTP exercitam o transporte e usam um servidor local de teste para verificar a entrega, as credenciais e o pedido de STARTTLS.
+
+## OpenTelemetry no New Relic
+
+A Oficina API exporta traces, métricas e logs por OTLP HTTP/protobuf para `https://otlp.nr-data.net:443`. Os três sinais levam `service.name=oficina-api`, `deployment.environment` e `service.version`. O log JSON sanitizado também é escrito no stdout. Para autenticar, use uma chave de ingestão da conta New Relic no header `api-key`. [Configuração do endpoint OTLP](https://docs.newrelic.com/docs/opentelemetry/best-practices/opentelemetry-otlp/)
+
+| Configuração | Desenvolvimento e LocalStack | Deploy no EKS da AWS |
+| --- | --- | --- |
+| `Telemetry__Environment` | `local` | `prod` |
+| `Telemetry__ExportEnabled` | `false` por padrão. Use `true` para enviar. | `true` |
+| `Telemetry__ApiKey` | Chave de ingestão no `.env` local ou no Secret `oficina-secrets` | Chave de ingestão no Secret referenciado pelo Deployment |
+| `Telemetry__ServiceVersion` | `dev` para build local. O deploy do LocalStack injeta o digest da imagem publicada. | O mesmo digest `sha256:…` usado no campo `image` do Deployment |
+
+Se a exportação for ativada sem a chave, a aplicação falha na inicialização com o nome da configuração ausente. Alterações nas variáveis exigem reiniciar a API. Em uma rotação de chave no Kubernetes, atualize o Secret e execute `kubectl -n oficina rollout restart deployment/oficina-api`.
+
+### Desenvolvimento e LocalStack
+
+Para `dotnet run` ou Docker Compose, defina `Telemetry__ExportEnabled=true` e a chave em `Telemetry__ApiKey` no `.env` local. Use `false` para desligar os três exportadores e continuar recebendo os logs JSON no stdout.
+
+No LocalStack, disponibilize `Telemetry__ApiKey` no ambiente da sessão e execute os comandos a partir da raiz. O script resolve a tag usando o Docker Hub autenticado e aplica tanto a referência imutável da imagem quanto `service.version` a partir desse digest. O CD efêmero mantém a exportação desligada.
+
+```powershell
+./k8s/scripts/create-secrets.ps1
+./k8s/scripts/deploy-api.ps1 -ImageTag latest -ExportTelemetry
+```
+
+Para desligar a exportação no LocalStack, execute o mesmo deploy sem `-ExportTelemetry`.
+
+### Deploy no EKS da AWS
+
+Após provisionar o cluster e o banco, injete a chave de ingestão em `oficina-secrets` por meio do gerenciador de secrets do deploy. Renderize a imagem e `Telemetry__ServiceVersion` a partir do mesmo digest publicado. A configuração abaixo é um trecho do container `api` no Deployment. Substitua `<registry>/<repositorio>` e as duas ocorrências de `<digest>` pelos valores do deploy. Use a base em `k8s/base` para os demais recursos e preserve a configuração da aplicação, do banco e do registry exigida pelo ambiente.
+
+```yaml
+containers:
+  - name: api
+    image: <registry>/<repositorio>@sha256:<digest>
+    env:
+      - name: Telemetry__Environment
+        value: prod
+      - name: Telemetry__ExportEnabled
+        value: "true"
+      - name: Telemetry__ServiceVersion
+        value: sha256:<digest>
+      - name: Telemetry__ApiKey
+        valueFrom:
+          secretKeyRef:
+            name: oficina-secrets
+            key: Telemetry__ApiKey
+```
+
+### Verificar a ingestão
+
+1. Gere tráfego para dois endpoints da API, incluindo uma leitura do PostgreSQL. Aguarde o envio do lote de métricas e execute a consulta no New Relic. A latência é exibida em segundos e as rotas são agrupadas pelo método e pelo template, inclusive quando os IDs nas requisições variam.
+2. No trace da leitura, confirme o span filho com `db.system.name = 'postgresql'`. Procure o log com o mesmo `traceId`. O `spanId` identifica o span associado ao log, e o `correlationId` permite buscar o identificador da resposta HTTP.
+3. Com tráfego em produção e no ambiente local, confirme os valores `prod` e `local` na consulta. Desligue a exportação local e gere novas requisições. Confira que elas continuam produzindo logs no stdout e que novos dados de uma instância local isolada deixam de chegar ao New Relic.
+
+```sql
+FROM Metric
+SELECT percentile(`http.server.request.duration`, 50, 95)
+WHERE `service.name` = 'oficina-api' AND `http.route` IS NOT NULL
+FACET `deployment.environment`, `http.request.method`, `http.route`
+SINCE 30 minutes ago
+LIMIT MAX
+```

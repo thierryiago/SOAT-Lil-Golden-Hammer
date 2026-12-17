@@ -1,21 +1,84 @@
 using Oficina.Application.Common;
+using OpenTelemetry;
+using OpenTelemetry.Exporter;
+using OpenTelemetry.Metrics;
+using OpenTelemetry.Resources;
+using OpenTelemetry.Trace;
 using Serilog;
 using Serilog.Events;
+using Serilog.Sinks.OpenTelemetry;
 
 namespace Oficina.Api.Observability;
 
 public static class ObservabilityExtensions
 {
-    public static IHostApplicationBuilder AddStructuredLogging(this IHostApplicationBuilder builder)
+    internal static void AddOficinaObservability(this IHostApplicationBuilder builder, Func<HttpMessageHandler>? createOtlpHandler = null)
     {
+        var telemetry = TelemetrySettings.Read(builder.Configuration);
+        var resources = telemetry.ResourceAttributes();
+
+        builder.Services.AddOpenTelemetry()
+            .ConfigureResource(resource => resource.AddAttributes(resources))
+            .WithTracing(tracing =>
+            {
+                tracing.AddAspNetCoreInstrumentation()
+                    .AddHttpClientInstrumentation()
+                    .AddSource("Npgsql")
+                    .AddProcessor(new SensitiveSpanDataProcessor());
+                if (telemetry.ExportEnabled)
+                    tracing.AddOtlpExporter(options => ConfigureOtlp(options, telemetry, "traces", createOtlpHandler));
+            })
+            .WithMetrics(metrics =>
+            {
+                metrics.AddAspNetCoreInstrumentation()
+                    .AddMeter("System.Runtime")
+                    .AddView("http.server.request.duration", new Base2ExponentialBucketHistogramConfiguration
+                    {
+                        TagKeys = ["http.request.method", "http.route", "http.response.status_code"]
+                    });
+                if (telemetry.ExportEnabled)
+                    metrics.AddOtlpExporter((options, reader) =>
+                    {
+                        ConfigureOtlp(options, telemetry, "metrics", createOtlpHandler);
+                        reader.TemporalityPreference = MetricReaderTemporalityPreference.Delta;
+                    });
+            });
+
         builder.Logging.ClearProviders();
         builder.Services.AddSerilog((services, configuration) =>
         {
             ConfigureLogger(configuration, services.GetRequiredService<IConfiguration>(),
                 services.GetRequiredService<ICorrelationContext>());
             configuration.WriteTo.Console(new SafeJsonLogFormatter());
+            if (telemetry.ExportEnabled)
+            {
+                var exporter = new LoggerConfiguration().MinimumLevel.Verbose()
+                    .WriteTo.OpenTelemetry(options =>
+                    {
+                        options.Endpoint = null;
+                        options.LogsEndpoint = $"{TelemetrySettings.NewRelicEndpoint}/v1/logs";
+                        options.Protocol = OtlpProtocol.HttpProtobuf;
+                        options.Headers = new Dictionary<string, string> { ["api-key"] = telemetry.ApiKey! };
+                        options.ResourceAttributes = resources;
+                        options.IncludedData = IncludedData.TraceIdField | IncludedData.SpanIdField
+                            | IncludedData.SpecRequiredResourceAttributes;
+                        options.OnBeginSuppressInstrumentation = SuppressInstrumentationScope.Begin;
+                        options.HttpMessageHandler = createOtlpHandler?.Invoke();
+                    }, ignoreEnvironment: true)
+                    .CreateLogger();
+                configuration.WriteTo.Sink(new SanitizedLogSink(exporter));
+            }
         }, preserveStaticLogger: true);
-        return builder;
+    }
+
+    private static void ConfigureOtlp(OtlpExporterOptions options, TelemetrySettings telemetry, string signal,
+        Func<HttpMessageHandler>? createOtlpHandler)
+    {
+        options.Protocol = OtlpExportProtocol.HttpProtobuf;
+        options.Endpoint = new Uri($"{TelemetrySettings.NewRelicEndpoint}/v1/{signal}");
+        options.Headers = $"api-key={Uri.EscapeDataString(telemetry.ApiKey!)}";
+        if (createOtlpHandler is not null)
+            options.HttpClientFactory = () => new HttpClient(createOtlpHandler());
     }
 
     public static LoggerConfiguration ConfigureLogger(LoggerConfiguration configuration,

@@ -31,19 +31,25 @@ function Assert-RequiredSecrets {
     }
 }
 
-# Aplica um overlay de k8s/ trocando só a tag da imagem para "<Component>-<ImageTag>", sem alterar os arquivos
+# Aplica um overlay de k8s/ fixando a imagem por tag ou digest, sem alterar os arquivos
 # versionados. O Kustomize não aceita caminho absoluto em resources, por isso o overlay temporário fica
 # dentro de k8s/ (ignorado pelo git) e aponta para o overlay real por caminho relativo.
-# O imagePullPolicy Always vem do overlay: "latest" é mutável e o nó não pode usar a cópia do cache.
 function Invoke-OverlayApplyWithImageTag {
     param(
         [string]$RepositoryRoot,
         [string]$OverlayPathFromK8s,
         [string]$Component,
-        [string]$ImageTag
+        [string]$ImageTag,
+        [string]$ImageDigest,
+        [switch]$ExportTelemetry
     )
 
     $image = "${script:ImageRepository}:$Component-$ImageTag"
+    $imageOverride = "    newTag: $Component-$ImageTag"
+    if ($ImageDigest) {
+        $image = "${script:ImageRepository}@$ImageDigest"
+        $imageOverride = "    digest: $ImageDigest"
+    }
     Write-Host "Imagem: $image"
 
     $overrideDir = Join-Path $RepositoryRoot "k8s/.image-override-$([guid]::NewGuid().ToString('N'))"
@@ -56,8 +62,29 @@ resources:
   - ../$OverlayPathFromK8s
 images:
   - name: ${script:ImageRepository}
-    newTag: $Component-$ImageTag
+$imageOverride
 "@
+        if ($ImageDigest) {
+            $telemetryEnabled = $ExportTelemetry.IsPresent.ToString().ToLowerInvariant()
+            $kustomization += "`n" + @"
+patches:
+  - patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: oficina-api
+      spec:
+        template:
+          spec:
+            containers:
+              - name: api
+                env:
+                  - name: Telemetry__ServiceVersion
+                    value: "$ImageDigest"
+                  - name: Telemetry__ExportEnabled
+                    value: "$telemetryEnabled"
+"@
+        }
         # Sem BOM: o Windows PowerShell 5.1 grava BOM com -Encoding utf8.
         [IO.File]::WriteAllText((Join-Path $overrideDir "kustomization.yaml"), $kustomization, (New-Object Text.UTF8Encoding $false))
         kubectl apply -k $overrideDir | Out-Null

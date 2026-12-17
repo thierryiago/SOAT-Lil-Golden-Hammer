@@ -19,7 +19,9 @@ using System.Text;
 
 DotEnvLoader.LoadFromProjectRoot();
 var builder = WebApplication.CreateBuilder(args);
-builder.AddStructuredLogging();
+if (builder.Environment.IsEnvironment("Testing"))
+    builder.Configuration["Telemetry:ExportEnabled"] = "false";
+builder.AddOficinaObservability();
 
 builder.Services.AddInfrastructure(builder.Configuration.GetConnectionString("Database"), builder.Configuration);
 builder.Services.AddControllers();

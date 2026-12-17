@@ -16,16 +16,13 @@ public sealed class SafeJsonLogFormatter : ITextFormatter
     {
         var sanitizer = new LogEventSanitizer(logEvent);
         var properties = sanitizer.GetProperties();
-        var metadata = properties.Values.Where(property => !RequestLogFields.All.Contains(property.Name)).ToList();
-        if (logEvent.Exception is { } exception)
-        {
-            metadata.RemoveAll(property => property.Name is "failureType" or "exceptionChain");
-            metadata.AddRange(LogExceptionDetails.Describe(exception));
-        }
+        var message = sanitizer.RenderMessage(properties.Values);
+        sanitizer.AddExceptionDetails(properties);
+        var metadata = properties.Values.Where(property => !RequestLogFields.All.Contains(property.Name));
 
         var fields = new List<LogEventProperty>
         {
-            new("renderedMessage", new ScalarValue(sanitizer.RenderMessage(properties.Values))),
+            new("renderedMessage", new ScalarValue(message)),
             new("properties", new StructureValue(metadata))
         };
         foreach (var field in RequestLogFields.All)

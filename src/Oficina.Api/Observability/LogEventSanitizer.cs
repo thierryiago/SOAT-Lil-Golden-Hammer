@@ -71,6 +71,17 @@ internal sealed class LogEventSanitizer(LogEvent logEvent)
         return "Framework event.";
     }
 
+    public void AddExceptionDetails(Dictionary<string, LogEventProperty> properties)
+    {
+        if (logEvent.Exception is not { } exception)
+            return;
+
+        properties.Remove("failureType");
+        properties.Remove("exceptionChain");
+        foreach (var property in LogExceptionDetails.Describe(exception))
+            properties[property.Name] = property;
+    }
+
     private static LogEventPropertyValue SanitizeEventId(LogEventPropertyValue value)
     {
         if (value is not StructureValue structure)
