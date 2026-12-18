@@ -1,5 +1,7 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Oficina.Application.Common;
 using Oficina.Domain.Customers;
 using Oficina.Domain.Parts;
 using Oficina.Domain.ServiceOrderHistories;
@@ -7,6 +9,7 @@ using Oficina.Domain.ServiceOrders;
 using Oficina.Domain.Stocks;
 using Oficina.Domain.Vehicles;
 using Oficina.Infrastructure.Persistence;
+using System.Data.Common;
 
 namespace Oficina.Tests.Infrastructure;
 
@@ -91,6 +94,41 @@ public sealed class DatabaseConstraintsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Stock_should_refuse_a_change_based_on_a_stale_quantity()
+    {
+        var part = await AddPartAsync();
+        _context.StockParts.Add(StockPart.Create(part.Id, 8));
+        await _context.SaveChangesAsync();
+        await using var firstContext = CreateContext();
+        await using var secondContext = CreateContext();
+        var first = await firstContext.StockParts.SingleAsync();
+        var second = await secondContext.StockParts.SingleAsync();
+
+        first.Release(2);
+        await new StockPartRepository(firstContext).UpdateAsync(first, CancellationToken.None);
+        second.Release(2);
+
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            new StockPartRepository(secondContext).UpdateAsync(second, CancellationToken.None));
+        await using var verification = CreateContext();
+        Assert.Equal(10, (await verification.StockParts.SingleAsync()).Quantity);
+    }
+
+    [Theory]
+    [InlineData("40P01", typeof(ConflictException))]
+    [InlineData("08006", typeof(InvalidOperationException))]
+    public async Task Only_a_database_deadlock_should_be_reported_as_a_conflict(string sqlState, Type expectedException)
+    {
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseSqlite(_connection)
+            .AddInterceptors(new FailingSaveInterceptor(sqlState))
+            .Options;
+        await using var context = new AppDbContext(options);
+
+        await Assert.ThrowsAsync(expectedException, () => context.SaveChangesAsync());
+    }
+
+    [Fact]
     public async Task Service_order_status_should_be_one_of_the_known_statuses()
     {
         var order = await AddServiceOrderAsync();
@@ -142,6 +180,20 @@ public sealed class DatabaseConstraintsTests : IAsyncLifetime
 
         await using var verification = CreateContext();
         Assert.False(await verification.ServiceOrderHistories.AnyAsync(history => history.OrderServiceId == order.Id));
+    }
+
+    private sealed class FailingSaveInterceptor(string sqlState) : SaveChangesInterceptor
+    {
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException(
+                "Transient failure.",
+                new DbUpdateException("Save failed.", new FakeDbException(sqlState)));
+    }
+
+    private sealed class FakeDbException(string sqlState) : DbException
+    {
+        public override string SqlState => sqlState;
     }
 
     private AppDbContext CreateContext() =>

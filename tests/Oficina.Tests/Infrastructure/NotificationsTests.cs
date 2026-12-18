@@ -68,14 +68,11 @@ public sealed class NotificationsTests
         Assert.Contains("<li>Filtro | Quantidade: 2 | Preço unitário: 10.00 | Total: 20.00</li>", sender.Body);
         Assert.Contains("<li>Troca de oleo | Preço unitário: 100.00</li>", sender.Body);
         Assert.Contains("Valor total:</strong> 120.00", sender.Body);
-        Assert.Contains(
-            $"href=\"https://oficina.example.test/api/v1/notifications/approveBudget?budgetId={budget.Id}\"",
-            sender.Body);
-        Assert.Contains(
-            $"href=\"https://oficina.example.test/api/v1/notifications/rejectBudget?budgetId={budget.Id}\"",
-            sender.Body);
-        Assert.Contains(">Aprovar orçamento</a>", sender.Body);
-        Assert.Contains(">Rejeitar orçamento</a>", sender.Body);
+        Assert.Contains("<code>POST https://oficina.example.test/auth/cpf</code>", sender.Body);
+        Assert.Contains($"<code>POST https://oficina.example.test/api/v1/budgets/{budget.Id}/approve</code>", sender.Body);
+        Assert.Contains($"<code>POST https://oficina.example.test/api/v1/budgets/{budget.Id}/reject</code>", sender.Body);
+        Assert.Contains("<code>Authorization: Bearer &lt;token&gt;</code>", sender.Body);
+        Assert.DoesNotContain("href=", sender.Body);
     }
 
     [Fact]

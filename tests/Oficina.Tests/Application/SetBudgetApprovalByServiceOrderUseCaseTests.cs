@@ -35,7 +35,7 @@ public sealed class SetBudgetApprovalByServiceOrderUseCaseTests
         var budget = OpenBudget(serviceOrder, part, workshopService);
         await budgets.AddAsync(budget, CancellationToken.None);
         var useCase = new SetBudgetApprovalByServiceOrderUseCase(budgets);
-        await new SetBudgetApprovalByBudgetIdUseCase(budgets).SetApprovalByBudgetIdAsync(budget.Id, true, CancellationToken.None);
+        budget.SetApproval(true);
 
         await useCase.SetApprovalByServiceOrderAsync(serviceOrder.Id, false, CancellationToken.None);
         var stored = await budgets.GetByIdAsync(budget.Id, CancellationToken.None);

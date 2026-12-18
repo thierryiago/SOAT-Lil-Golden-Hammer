@@ -21,6 +21,27 @@ public sealed class OpenApiContractTests(OficinaApiFactory factory) : IClassFixt
     }
 
     [Fact]
+    public async Task OpenApi_should_require_the_bearer_token_on_every_operation_except_token_issuance()
+    {
+        using var document = JsonDocument.Parse(await _client.GetStringAsync("/swagger/v1/swagger.json"));
+        var operations = document.RootElement.GetProperty("paths").EnumerateObject()
+            .SelectMany(path => path.Value.EnumerateObject().Select(operation => (Key: $"{operation.Name.ToUpperInvariant()} {path.Name}", Operation: operation.Value)))
+            .ToList();
+
+        var withoutToken = operations
+            .Where(item => !item.Operation.TryGetProperty("security", out var security) || security.GetArrayLength() == 0)
+            .Select(item => item.Key)
+            .ToList();
+
+        Assert.Equal(["POST /api/v1/auth/token"], withoutToken);
+        Assert.Contains(operations, item => item.Key == "GET /api/v1/service-orders/{id}/track");
+        Assert.Contains(operations, item => item.Key == "GET /api/v1/service-orders/track");
+        Assert.Contains(operations, item => item.Key == "POST /api/v1/budgets/{id}/approve");
+        Assert.Contains(operations, item => item.Key == "POST /api/v1/budgets/{id}/reject");
+        Assert.DoesNotContain(operations, item => item.Key.Contains("approveBudget") || item.Key.Contains("rejectBudget"));
+    }
+
+    [Fact]
     public async Task OpenApi_should_publish_only_versioned_administrative_paths_and_dtos()
     {
         using var document = JsonDocument.Parse(await _client.GetStringAsync("/swagger/v1/swagger.json"));
