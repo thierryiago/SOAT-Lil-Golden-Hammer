@@ -8,6 +8,8 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Oficina.Api.Observability;
 using Oficina.Application.Common;
+using Oficina.Application.Metrics;
+using Oficina.Domain.ServiceOrders;
 using Oficina.Infrastructure.Observability;
 using OpenTelemetry;
 using OpenTelemetry.Metrics;
@@ -148,7 +150,7 @@ public sealed class TelemetryTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void Otlp_switch_controls_all_three_signals(bool enabled)
+    public async Task Otlp_switch_controls_all_three_signals(bool enabled)
     {
         var signals = new ConcurrentQueue<OtlpRequest>();
         const string key = "fake-ingest-key";
@@ -172,6 +174,15 @@ public sealed class TelemetryTests
                 host.Services.GetRequiredService<ILogger<TelemetryTests>>()
                     .LogWarning("Log payload for {Email}", "private@example.test");
             }
+
+            var id = Guid.NewGuid();
+            var now = DateTimeOffset.UtcNow;
+            BusinessMetrics.Record(new ServiceOrderCreated(id, now));
+            BusinessMetrics.Record(new ServiceOrderStatusChanged(id, ServiceOrderStatus.InDiagnosis,
+                ServiceOrderStatus.AwaitingApproval, now.AddMinutes(-2), now));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => BusinessMetrics.TrackProcessingAsync(
+                "UpdateServiceOrderUseCase", () => Task.FromException<int>(ServiceOrderTransitionRejection.Create("private detail")), CancellationToken.None));
+            BusinessMetrics.RecordIntegrationFailure("smtp", "smtp_error");
 
             Assert.True(traces.ForceFlush());
             Assert.True(metrics.ForceFlush());
@@ -198,6 +209,10 @@ public sealed class TelemetryTests
             Assert.Contains(Digest, signal.Body);
         });
         Assert.Contains(signals, signal => signal.Endpoint.AbsolutePath == "/v1/logs" && signal.Body.Contains("[EMAIL]"));
+        var metricsBody = string.Concat(signals.Where(signal => signal.Endpoint.AbsolutePath == "/v1/metrics").Select(signal => signal.Body));
+        foreach (var expected in new[] { BusinessMetrics.CreatedName, BusinessMetrics.StatusDurationName,
+            BusinessMetrics.ProcessingFailuresName, BusinessMetrics.IntegrationFailuresName, "InDiagnosis", "invalid_transition", "smtp_error", "use_case", "integration", "reason", "{order}", "{failure}" })
+            Assert.Contains(expected, metricsBody);
         Assert.All(signals, signal => Assert.DoesNotContain("private@example.test", signal.Body));
     }
 

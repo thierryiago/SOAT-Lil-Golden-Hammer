@@ -1,3 +1,4 @@
+using Oficina.Application.Metrics;
 using Oficina.Application.Customers;
 using Oficina.Domain.Customers;
 
@@ -10,25 +11,26 @@ public sealed class TrackServiceOrdersByDocumentUseCase(
     private readonly IServiceOrderRepository _serviceOrderRepository = serviceOrders;
     private readonly ICustomerRepository _customerRepository = customers;
 
-    public async Task<IReadOnlyCollection<ServiceOrderTrackingSummaryResponse>> ExecuteAsync(
+    public Task<IReadOnlyCollection<ServiceOrderTrackingSummaryResponse>> ExecuteAsync(
         string document,
-        CancellationToken cancellationToken)
-    {
-        var customer = await _customerRepository.GetByDocumentAsync(
-            Customer.NormalizeDocument(document),
-            cancellationToken);
-        if (customer is null)
+        CancellationToken cancellationToken) =>
+        BusinessMetrics.TrackProcessingAsync<IReadOnlyCollection<ServiceOrderTrackingSummaryResponse>>(nameof(TrackServiceOrdersByDocumentUseCase), async () =>
         {
-            return [];
-        }
+            var customer = await _customerRepository.GetByDocumentAsync(
+                Customer.NormalizeDocument(document),
+                cancellationToken);
+            if (customer is null)
+            {
+                return [];
+            }
 
-        var orders = await _serviceOrderRepository.ListByCustomerAsync(customer.Id, cancellationToken);
-        return [.. orders
-            .OrderByDescending(order => order.CreatedAt)
-            .Select(order => new ServiceOrderTrackingSummaryResponse(
-                order.Id,
-                order.Status?.ToString(),
-                order.Description,
-                order.CreatedAt))];
-    }
+            var orders = await _serviceOrderRepository.ListByCustomerAsync(customer.Id, cancellationToken);
+            return [.. orders
+                .OrderByDescending(order => order.CreatedAt)
+                .Select(order => new ServiceOrderTrackingSummaryResponse(
+                    order.Id,
+                    order.Status?.ToString(),
+                    order.Description,
+                    order.CreatedAt))];
+        }, cancellationToken);
 }

@@ -1,3 +1,4 @@
+using Oficina.Application.Metrics;
 using Oficina.Application.Customers;
 using Oficina.Application.ServiceOrderHistories;
 using Oficina.Domain.Customers;
@@ -13,34 +14,35 @@ public sealed class TrackServiceOrderUseCase(
     private readonly ICustomerRepository _customerRepository = customers;
     private readonly IServiceOrderHistoryRepository _historyRepository = history;
 
-    public async Task<ServiceOrderTrackingResponse?> ExecuteAsync(
+    public Task<ServiceOrderTrackingResponse?> ExecuteAsync(
         Guid serviceOrderId,
         string document,
-        CancellationToken cancellationToken)
-    {
-        var order = await _serviceOrderRepository.GetByIdAsync(serviceOrderId, cancellationToken);
-        if (order is null)
+        CancellationToken cancellationToken) =>
+        BusinessMetrics.TrackProcessingAsync<ServiceOrderTrackingResponse?>(nameof(TrackServiceOrderUseCase), async () =>
         {
-            return null;
-        }
+            var order = await _serviceOrderRepository.GetByIdAsync(serviceOrderId, cancellationToken);
+            if (order is null)
+            {
+                return null;
+            }
 
-        var customer = await _customerRepository.GetByIdAsync(order.CustomerId, cancellationToken);
-        if (customer is null || customer.Document != Customer.NormalizeDocument(document))
-        {
-            return null;
-        }
+            var customer = await _customerRepository.GetByIdAsync(order.CustomerId, cancellationToken);
+            if (customer is null || customer.Document != Customer.NormalizeDocument(document))
+            {
+                return null;
+            }
 
-        var history = await _historyRepository.FindByServiceOrderAsync(serviceOrderId, cancellationToken);
-        var timeline = history
-            .OrderByDescending(entry => entry.CreatedDate)
-            .Select(entry => new ServiceOrderTrackingHistoryItem(entry.StatusName, entry.CreatedDate))
-            .ToList();
+            var history = await _historyRepository.FindByServiceOrderAsync(serviceOrderId, cancellationToken);
+            var timeline = history
+                .OrderByDescending(entry => entry.CreatedDate)
+                .Select(entry => new ServiceOrderTrackingHistoryItem(entry.StatusName, entry.CreatedDate))
+                .ToList();
 
-        return new ServiceOrderTrackingResponse(
-            order.Id,
-            order.Status?.ToString(),
-            order.Description,
-            order.CreatedAt,
-            timeline);
-    }
+            return new ServiceOrderTrackingResponse(
+                order.Id,
+                order.Status?.ToString(),
+                order.Description,
+                order.CreatedAt,
+                timeline);
+        }, cancellationToken);
 }

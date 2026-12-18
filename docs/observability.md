@@ -37,11 +37,10 @@ X-Correlation-Id: oficina-example-1
 
 O `ICorrelationContext` mantém o valor por fluxo assíncrono, restaura escopos aninhados e não depende de HTTP. SMTP recebe o mesmo valor no cabeçalho MIME `X-Correlation-Id`. Fora de um contexto de requisição, esse cabeçalho não é inventado.
 
-Futuros clientes de webhook devem ser registrados no composition root com:
+O cliente HTTP nomeado `webhook` é registrado pela infraestrutura com propagação de correlação e métricas de falha. Futuros casos de uso de webhook devem obter esse cliente por:
 
 ```csharp
-builder.Services.AddHttpClient("webhook")
-    .AddCorrelationPropagation(); // namespace Oficina.Infrastructure.Observability
+var client = httpClientFactory.CreateClient("webhook");
 ```
 
 O handler substitui qualquer identificador colocado no pedido de saída pelo contexto atual; sem contexto, remove o cabeçalho. Ele consulta o contexto a cada envio, mesmo quando o `IHttpClientFactory` reutiliza handlers. `HttpClient` preserva a propagação W3C nativa de `traceparent`; correlation ID e trace ID são conceitos distintos.
@@ -137,3 +136,86 @@ FACET `deployment.environment`, `http.request.method`, `http.route`
 SINCE 30 minutes ago
 LIMIT MAX
 ```
+
+## OBS-3 — Métricas de negócio e integrações
+
+O `Meter` `Oficina.Business` utiliza `System.Diagnostics.Metrics`. A configuração OpenTelemetry existente registra seus instrumentos e exporta métricas com temporalidade Delta e histograma exponencial. Os recursos `service.name`, `service.version` e `deployment.environment` são compartilhados com os demais sinais.
+
+| Nome | Instrumento | Unidade | Dimensões específicas |
+| --- | --- | --- | --- |
+| `oficina.service_order.created` | Counter | `{order}` (OS) | — |
+| `oficina.service_order.status.duration` | Histogram | `s` (segundos) | `status` |
+| `oficina.service_order.processing.failures` | Counter | `{failure}` (falhas) | `use_case`, `reason` |
+| `oficina.integration.failures` | Counter | `{failure}` (falhas) | `integration`, `reason` |
+
+### Criação e permanência em status
+
+Os eventos `ServiceOrderCreated` e `ServiceOrderStatusChanged` são emitidos pela entidade. O `AppDbContext` registra suas medições após a gravação bem-sucedida e consome os eventos pendentes. As duas formas de abertura incrementam o contador uma vez por OS persistida. Se uma etapa posterior do caso de uso falhar, a criação já persistida continua contabilizada.
+
+O campo persistido `StatusEnteredAt` contém o instante UTC de entrada no status. A diferença entre esse instante e a transição de saída determina a duração, incluindo dias e horas entre requisições ou reinícios. A migration usa `CreatedAt` para OS em `Created` e o último registro do histórico quando ele corresponde ao status atual e possui uma data válida. Se o instante for desconhecido, a primeira saída desse status é omitida. A partir da próxima entrada, as medições seguem normalmente. Durações negativas devido a inconsistências de relógio também são omitidas.
+
+| Valor de `status` | Intervalo |
+| --- | --- |
+| `InDiagnosis` | Entrada no diagnóstico até a solicitação de aprovação |
+| `InExecution` | Entrada em execução até finalização ou solicitação de reaprovação |
+| `Finalized` | Finalização até entrega |
+
+A abertura com itens transita de `Created` diretamente para `AwaitingApproval`. As etapas intermediárias registradas no histórico não produzem amostras de diagnóstico. A reaprovação encerra o período de execução em curso e a aprovação seguinte inicia um novo período. Uma atualização sem mudança de status não gera amostra. O controle de concorrência protege o status e sua data de entrada de atualizações conflitantes.
+
+Os contadores refletem as operações observadas e exportadas pela API a partir desta entrega. Como métricas operacionais, dependem da disponibilidade do processo e do exportador.
+
+### Falhas
+
+`oficina.service_order.processing.failures` registra uma exceção propagada por execução dos casos de uso de OS, incluindo consultas, com o nome fixo da classe em `use_case`. Os motivos possíveis são `invalid_transition`, `not_found`, `insufficient_stock`, `conflict`, `validation`, `invalid_operation`, `timeout` e `unexpected`. Uma rejeição de orçamento pelo cliente é uma transição válida. Cancelamentos solicitados pelo cliente e resultados de busca normalmente vazios ficam fora do contador.
+
+`oficina.integration.failures` registra cada tentativa malsucedida de integração externa. Um erro de integração que interrompa um caso de uso pode aparecer nos dois contadores, cada um descrevendo sua própria operação. Falhas SMTP tratadas pelo fluxo de notificação permanecem visíveis no contador de integração.
+
+| `integration` | Valores possíveis de `reason` |
+| --- | --- |
+| `smtp` | `configuration`, `invalid_message`, `timeout`, `connection`, `authentication`, `smtp_error` |
+| `database` | `connection`, `authentication`, `constraint`, `timeout`, `command_error` |
+| `webhook` | `http_4xx`, `http_5xx`, `http_non_success`, `timeout`, `connection`, `authentication`, `http_error` |
+
+O banco é instrumentado nos interceptadores de comandos e abertura de conexão EF Core. O cliente `webhook` possui timeout de 100 segundos para receber a resposta HTTP, distinguindo timeout de cancelamento do chamador. A integração funcional de webhook ainda depende da implementação do fluxo correspondente. A instrumentação está disponível para esse futuro cliente e é exercitada com respostas simuladas nos testes. Nenhuma dimensão contém identificadores de clientes, OS, URLs, destinatários ou mensagens de exceção.
+
+### Consultas NRQL e verificação de ingestão
+
+Habilite a exportação no ambiente local conforme OBS-2 e execute as migrations antes de gerar tráfego. Abra uma OS simples e outra com itens, percorra diagnóstico, aprovação, execução, finalização e entrega, e tente uma transição inválida. Para falhas de integração, use um ambiente isolado com SMTP ou banco indisponível e o cliente nomeado `webhook` dirigido a um servidor de teste que devolva erro HTTP. Aguarde o lote OTLP e consulte as métricas.
+
+Volume diário de OS:
+
+```sql
+FROM Metric SELECT sum(`oficina.service_order.created`)
+WHERE `service.name` = 'oficina-api'
+FACET `deployment.environment`
+SINCE 7 days ago TIMESERIES 1 day
+```
+
+Tempo por status em segundos:
+
+```sql
+FROM Metric SELECT percentile(`oficina.service_order.status.duration`, 50, 95)
+WHERE `service.name` = 'oficina-api'
+FACET `deployment.environment`, status
+SINCE 1 day ago
+```
+
+Falhas no processamento de OS:
+
+```sql
+FROM Metric SELECT sum(`oficina.service_order.processing.failures`)
+WHERE `service.name` = 'oficina-api'
+FACET `deployment.environment`, use_case, reason
+SINCE 1 day ago
+```
+
+Falhas nas integrações:
+
+```sql
+FROM Metric SELECT sum(`oficina.integration.failures`)
+WHERE `service.name` = 'oficina-api'
+FACET `deployment.environment`, integration, reason
+SINCE 1 day ago
+```
+
+As consultas permitem confirmar os nomes e as dimensões após a ingestão. Também é possível facetar `service.version`. Os testes locais verificam valores e dimensões com `MeterListener`, agregação pelos instrumentos OpenTelemetry e o envio dos quatro nomes via OTLP HTTP/protobuf com um transportador simulado. Referência de agregação e temporalidade no [New Relic](https://docs.newrelic.com/docs/opentelemetry/best-practices/opentelemetry-otlp/).
