@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Oficina.Application.Metrics;
 using Oficina.Domain.Budget;
 using Oficina.Domain.Customers;
 using Oficina.Domain.Vehicles;
@@ -31,6 +32,39 @@ public class AppDbContext : DbContext
     public DbSet<StockPart> StockParts { get; set; }
     public DbSet<ServiceOrderHistory> ServiceOrderHistories { get; set; }
     public DbSet<Budget> Budgets { get; set; }
+
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        var orders = GetOrdersWithPendingEvents();
+        var result = base.SaveChanges(acceptAllChangesOnSuccess);
+        PublishPersistedEvents(orders);
+        return result;
+    }
+
+    public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess,
+        CancellationToken cancellationToken = default)
+    {
+        var orders = GetOrdersWithPendingEvents();
+        var result = await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        PublishPersistedEvents(orders);
+        return result;
+    }
+
+    private ServiceOrder[] GetOrdersWithPendingEvents() => ChangeTracker.Entries<ServiceOrder>()
+        .Where(entry => entry.State is EntityState.Added or EntityState.Modified && entry.Entity.DomainEvents.Count > 0)
+        .Select(entry => entry.Entity)
+        .ToArray();
+
+    private static void PublishPersistedEvents(IEnumerable<ServiceOrder> orders)
+    {
+        foreach (var order in orders)
+        {
+            foreach (var domainEvent in order.DomainEvents)
+                BusinessMetrics.Record(domainEvent);
+
+            order.ClearDomainEvents();
+        }
+    }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -96,8 +130,10 @@ public class AppDbContext : DbContext
                 .OnDelete(DeleteBehavior.SetNull);
             e.Property(e => e.Description).HasMaxLength(500);
             e.Property(e => e.CheckList).HasMaxLength(1000).IsRequired(false); ;
-            e.Property(e => e.Status).HasConversion<string>().HasMaxLength(EnumTextMaxLength);
+            e.Property(e => e.Status).HasConversion<string>().HasMaxLength(EnumTextMaxLength).IsConcurrencyToken();
             e.Property(e => e.CreatedAt).IsRequired();
+            e.Property(e => e.StatusEnteredAt).IsConcurrencyToken();
+            e.Ignore(e => e.DomainEvents);
             e.Property(e => e.TotalParts).HasColumnType("decimal(18,2)");
             e.HasIndex(e => new { e.Status, e.CreatedAt });
             e.ToTable(t =>

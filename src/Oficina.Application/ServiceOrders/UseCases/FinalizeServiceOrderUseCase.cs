@@ -1,3 +1,4 @@
+using Oficina.Application.Metrics;
 using Oficina.Application.Notifications;
 using Oficina.Application.ServiceOrderHistories;
 using Oficina.Domain.ServiceOrders;
@@ -8,39 +9,41 @@ namespace Oficina.Application.ServiceOrders.UseCases;
 public sealed class FinalizeServiceOrderUseCase(
     IServiceOrderRepository serviceOrders,
     IServiceOrderHistoryRepository history,
-    ServiceOrderStatusNotifier notifier)
+    ServiceOrderStatusNotifier notifier,
+    TimeProvider? timeProvider = null)
 {
     private readonly IServiceOrderRepository _serviceOrderRepository = serviceOrders;
     private readonly IServiceOrderHistoryRepository _history = history;
 
-    public async Task<ServiceOrderDetailResponse> ExecuteAsync(Guid serviceOrderId, CancellationToken cancellationToken)
-    {
-        var serviceOrder = await _serviceOrderRepository.GetByIdAsync(serviceOrderId, cancellationToken);
-        if (serviceOrder is null)
+    public Task<ServiceOrderDetailResponse> ExecuteAsync(Guid serviceOrderId, CancellationToken cancellationToken) =>
+        BusinessMetrics.TrackProcessingAsync<ServiceOrderDetailResponse>(nameof(FinalizeServiceOrderUseCase), async () =>
         {
-            throw new InvalidOperationException("Service Order was not found!");
-        }
+            var serviceOrder = await _serviceOrderRepository.GetByIdAsync(serviceOrderId, cancellationToken);
+            if (serviceOrder is null)
+            {
+                throw BusinessMetrics.MissingResource("Service Order was not found!");
+            }
 
-        if (serviceOrder.Status != ServiceOrderStatus.InExecution)
-        {
-            throw new InvalidOperationException(
-                $"Invalid service order for this action. Current status: {serviceOrder.Status?.ToString() ?? "None"}.");
-        }
+            if (serviceOrder.Status != ServiceOrderStatus.InExecution)
+            {
+                throw ServiceOrderTransitionRejection.Create(
+                    $"Invalid service order for this action. Current status: {serviceOrder.Status?.ToString() ?? "None"}.");
+            }
 
-        var previousStatus = serviceOrder.Status;
-        serviceOrder.UpdateStatus(finalized: true);
+            var previousStatus = serviceOrder.Status;
+            serviceOrder.UpdateStatus(finalized: true, occurredAt: (timeProvider ?? TimeProvider.System).GetUtcNow());
 
-        await _serviceOrderRepository.UpdateAsync(
-            serviceOrder,
-            Array.Empty<ServiceOrderPart>(),
-            Array.Empty<ServiceOrderWorkshop>(),
-            cancellationToken);
-        await RecordHistoryAsync(serviceOrder, previousStatus, cancellationToken);
+            await _serviceOrderRepository.UpdateAsync(
+                serviceOrder,
+                Array.Empty<ServiceOrderPart>(),
+                Array.Empty<ServiceOrderWorkshop>(),
+                cancellationToken);
+            await RecordHistoryAsync(serviceOrder, previousStatus, cancellationToken);
 
-        await notifier.NotifyAsync(serviceOrder, previousStatus, cancellationToken);
+            await notifier.NotifyAsync(serviceOrder, previousStatus, cancellationToken);
 
-        return ServiceOrderResponseMapper.MapDetail(serviceOrder);
-    }
+            return ServiceOrderResponseMapper.MapDetail(serviceOrder);
+        }, cancellationToken);
 
     private async Task RecordHistoryAsync(
         ServiceOrder serviceOrder,

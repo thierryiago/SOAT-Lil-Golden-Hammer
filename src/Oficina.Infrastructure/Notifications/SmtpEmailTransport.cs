@@ -1,7 +1,9 @@
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Logging;
 using Oficina.Application.Common;
+using Oficina.Application.Metrics;
 using Oficina.Application.Notifications;
+using Oficina.Infrastructure.Observability;
 using System.Net.Mail;
 
 namespace Oficina.Infrastructure.Notifications;
@@ -28,19 +30,20 @@ public sealed class SmtpEmailTransport : IEmailTransport
     {
         if (string.IsNullOrWhiteSpace(_options.Host) || string.IsNullOrWhiteSpace(_options.From))
         {
+            BusinessMetrics.RecordIntegrationFailure("smtp", "configuration");
             throw new InvalidOperationException("SMTP settings are incomplete.");
         }
-
-        using var message = new MailMessage(_options.From, recipient, subject, body)
-        {
-            IsBodyHtml = isHtml
-        };
-        if (_correlationContext.CorrelationId is { } correlationId)
-            message.Headers.Add(CorrelationId.HeaderName, correlationId);
 
         var started = _timeProvider.GetTimestamp();
         try
         {
+            using var message = new MailMessage(_options.From, recipient, subject, body)
+            {
+                IsBodyHtml = isHtml
+            };
+            if (_correlationContext.CorrelationId is { } correlationId)
+                message.Headers.Add(CorrelationId.HeaderName, correlationId);
+
             await _sender.SendAsync(message, _options, cancellationToken);
             _logger.LogInformation("SMTP delivery completed. Duration: {durationMs}", _timeProvider.GetElapsedTime(started).TotalMilliseconds);
         }
@@ -51,6 +54,8 @@ public sealed class SmtpEmailTransport : IEmailTransport
         }
         catch (Exception exception)
         {
+            var fallback = exception is FormatException or ArgumentException ? "invalid_message" : "smtp_error";
+            BusinessMetrics.RecordIntegrationFailure("smtp", IntegrationFailureReason.FromException(exception, fallback));
             _logger.LogError(exception, "SMTP delivery failed. Duration: {durationMs}",
                 _timeProvider.GetElapsedTime(started).TotalMilliseconds);
             throw;

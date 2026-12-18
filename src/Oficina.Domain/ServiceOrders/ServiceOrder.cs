@@ -10,6 +10,7 @@ public sealed class ServiceOrder
     private const string RepeatedWorkshopServiceMessage = "A workshop service cannot be repeated in the service order.";
     private List<ServiceOrderPart> _parts = [];
     private List<ServiceOrderWorkshop> _workshopServices = [];
+    private readonly List<ServiceOrderEvent> _domainEvents = [];
 
     private ServiceOrder(Guid id, Guid customerId, Guid? vehicleId,
         string description)
@@ -19,7 +20,6 @@ public sealed class ServiceOrder
         VehicleId = vehicleId;
         Description = description;
         Status = ServiceOrderStatus.Created;
-        CreatedAt = DateTimeOffset.UtcNow;
     }
 
     public Guid Id { get; }
@@ -29,7 +29,8 @@ public sealed class ServiceOrder
     public string Description { get; private set; }
     public string? CheckList { get; private set; }
     public ServiceOrderStatus? Status { get; private set; }
-    public DateTimeOffset CreatedAt { get; }
+    public DateTimeOffset CreatedAt { get; private set; }
+    public DateTimeOffset? StatusEnteredAt { get; private set; }
     public DateTimeOffset ScheduledAt { get; private set; }
     public decimal TotalParts { get; private set; }
     public Customer Customer { get; private set; } = null!;
@@ -37,8 +38,12 @@ public sealed class ServiceOrder
     public Vehicle? Vehicle { get; set; }
     public IReadOnlyCollection<ServiceOrderPart> Parts => _parts;
     public IReadOnlyCollection<ServiceOrderWorkshop> WorkshopServices => _workshopServices;
+    public IReadOnlyCollection<ServiceOrderEvent> DomainEvents => _domainEvents.AsReadOnly();
 
-    public static ServiceOrder Open(Guid customerId, Guid vehicleId, string description)
+    public void ClearDomainEvents() => _domainEvents.Clear();
+
+    public static ServiceOrder Open(Guid customerId, Guid vehicleId, string description,
+        DateTimeOffset? occurredAt = null)
     {
         if (customerId == Guid.Empty)
         {
@@ -54,10 +59,14 @@ public sealed class ServiceOrder
             throw new ArgumentException("Service order description is required.", nameof(description));
         }
 
+        var now = (occurredAt ?? DateTimeOffset.UtcNow).ToUniversalTime();
         var serviceOrder = new ServiceOrder(Guid.NewGuid(), customerId, vehicleId, description.Trim())
         {
-            ScheduledAt = DateTimeOffset.UtcNow
+            CreatedAt = now,
+            ScheduledAt = now,
+            StatusEnteredAt = now
         };
+        serviceOrder._domainEvents.Add(new ServiceOrderCreated(serviceOrder.Id, now));
 
         return serviceOrder;
     }
@@ -167,119 +176,121 @@ public sealed class ServiceOrder
     public void UpdateStatus(
         bool? clientApproved = null,
         bool finalized = false,
-        bool delivered = false)
+        bool delivered = false,
+        DateTimeOffset? occurredAt = null)
     {
         if (Status == ServiceOrderStatus.Delivered)
         {
-            throw new InvalidOperationException("A delivered service order cannot be changed.");
+            throw ServiceOrderTransitionRejection.Create("A delivered service order cannot be changed.");
         }
 
         if (Status == ServiceOrderStatus.Rejected)
         {
-            throw new InvalidOperationException("A rejected service order cannot be changed.");
+            throw ServiceOrderTransitionRejection.Create("A rejected service order cannot be changed.");
         }
 
-        if (Receive())
+        var now = (occurredAt ?? DateTimeOffset.UtcNow).ToUniversalTime();
+        if (Receive(now))
             return;
 
-        if (StartDiagnosis())
+        if (StartDiagnosis(now))
             return;
 
-        if (RequestApproval())
+        if (RequestApproval(now))
             return;
 
-        if (ResolveApproval(clientApproved))
+        if (ResolveApproval(clientApproved, now))
             return;
 
-        if (Finish(finalized))
+        if (Finish(finalized, now))
             return;
 
-        Deliver(delivered);
+        Deliver(delivered, now);
     }
 
     private void EnsureNotTerminal()
     {
         if (Status == ServiceOrderStatus.Finalized)
         {
-            throw new InvalidOperationException("A finalized service order cannot be changed.");
+            throw ServiceOrderTransitionRejection.Create("A finalized service order cannot be changed.");
         }
 
         if (Status == ServiceOrderStatus.Delivered)
         {
-            throw new InvalidOperationException("A delivered service order cannot be changed.");
+            throw ServiceOrderTransitionRejection.Create("A delivered service order cannot be changed.");
         }
 
         if (Status == ServiceOrderStatus.Rejected)
         {
-            throw new InvalidOperationException("A rejected service order cannot be changed.");
+            throw ServiceOrderTransitionRejection.Create("A rejected service order cannot be changed.");
         }
     }
 
-    private bool Receive()
+    private bool Receive(DateTimeOffset occurredAt)
     {
         if (Status is not (null or ServiceOrderStatus.Created) || string.IsNullOrWhiteSpace(CheckList))
         {
             return false;
         }
 
-        Status = ServiceOrderStatus.Received;
+        ChangeStatus(ServiceOrderStatus.Received, occurredAt);
         return true;
     }
 
-    private bool StartDiagnosis()
+    private bool StartDiagnosis(DateTimeOffset occurredAt)
     {
         if (Status != ServiceOrderStatus.Received || !MechanicId.HasValue)
         {
             return false;
         }
 
-        Status = ServiceOrderStatus.InDiagnosis;
+        ChangeStatus(ServiceOrderStatus.InDiagnosis, occurredAt);
         return true;
     }
 
-    private bool RequestApproval()
+    private bool RequestApproval(DateTimeOffset occurredAt)
     {
         if (Status != ServiceOrderStatus.InDiagnosis || WorkshopServices.Count == 0)
         {
             return false;
         }
 
-        Status = ServiceOrderStatus.AwaitingApproval;
+        ChangeStatus(ServiceOrderStatus.AwaitingApproval, occurredAt);
         return true;
     }
 
-    private bool ResolveApproval(bool? clientApproved)
+    private bool ResolveApproval(bool? clientApproved, DateTimeOffset occurredAt)
     {
         if (Status != ServiceOrderStatus.AwaitingApproval || !clientApproved.HasValue)
         {
             return false;
         }
 
-        Status = clientApproved.Value
+        ChangeStatus(clientApproved.Value
             ? ServiceOrderStatus.InExecution
-            : ServiceOrderStatus.Rejected;
+            : ServiceOrderStatus.Rejected, occurredAt);
         return true;
     }
 
-    private bool Finish(bool finalized)
+    private bool Finish(bool finalized, DateTimeOffset occurredAt)
     {
         if (Status != ServiceOrderStatus.InExecution || !finalized)
         {
             return false;
         }
 
-        Status = ServiceOrderStatus.Finalized;
+        ChangeStatus(ServiceOrderStatus.Finalized, occurredAt);
         return true;
     }
 
-    private void Deliver(bool delivered)
+    private void Deliver(bool delivered, DateTimeOffset occurredAt)
     {
         if (Status != ServiceOrderStatus.Finalized || !delivered)
         {
             return;
         }
 
-        Status = ServiceOrderStatus.Delivered;
+        ChangeStatus(ServiceOrderStatus.Delivered, occurredAt);
     }
 
     public void ValidateUpdate(
@@ -295,7 +306,7 @@ public sealed class ServiceOrder
         {
             if (newMechanicId is not null && newMechanicId != MechanicId)
             {
-                throw new InvalidOperationException(
+                throw ServiceOrderTransitionRejection.Create(
                     "The mechanic cannot be removed or changed at this stage.");
             }
         }
@@ -303,26 +314,26 @@ public sealed class ServiceOrder
         if (hasItemChanges &&
             Status is null or ServiceOrderStatus.Created or ServiceOrderStatus.Received)
         {
-            throw new InvalidOperationException(
+            throw ServiceOrderTransitionRejection.Create(
                 "Services and parts cannot be added at this stage.");
         }
     }
 
-    public IReadOnlyList<ServiceOrderStatus> RequestApprovalOnOpening()
+    public IReadOnlyList<ServiceOrderStatus> RequestApprovalOnOpening(DateTimeOffset? occurredAt = null)
     {
         if (Status != ServiceOrderStatus.Created)
         {
-            throw new InvalidOperationException(
+            throw ServiceOrderTransitionRejection.Create(
                 "Only a newly created service order can be submitted for approval on opening.");
         }
 
         if (WorkshopServices.Count == 0)
         {
-            throw new InvalidOperationException(
+            throw ServiceOrderTransitionRejection.Create(
                 "The service order must have at least one workshop service to be submitted for approval.");
         }
 
-        Status = ServiceOrderStatus.AwaitingApproval;
+        ChangeStatus(ServiceOrderStatus.AwaitingApproval, occurredAt ?? DateTimeOffset.UtcNow);
 
         return
         [
@@ -332,7 +343,7 @@ public sealed class ServiceOrder
         ];
     }
 
-    public void RequestReapproval(bool hasItemChanges)
+    public void RequestReapproval(bool hasItemChanges, DateTimeOffset? occurredAt = null)
     {
         EnsureNotTerminal();
 
@@ -343,17 +354,24 @@ public sealed class ServiceOrder
 
         if (Status != ServiceOrderStatus.InExecution)
         {
-            throw new InvalidOperationException(
+            throw ServiceOrderTransitionRejection.Create(
                 "Only a service order in execution can be submitted for reapproval.");
         }
 
         if (WorkshopServices.Count == 0)
         {
-            throw new InvalidOperationException(
+            throw ServiceOrderTransitionRejection.Create(
                 "The service order must have at least one workshop service for reapproval.");
         }
 
-        Status = ServiceOrderStatus.AwaitingApproval;
+        ChangeStatus(ServiceOrderStatus.AwaitingApproval, occurredAt ?? DateTimeOffset.UtcNow);
     }
 
+    private void ChangeStatus(ServiceOrderStatus nextStatus, DateTimeOffset occurredAt)
+    {
+        var now = occurredAt.ToUniversalTime();
+        _domainEvents.Add(new ServiceOrderStatusChanged(Id, Status, nextStatus, StatusEnteredAt, now));
+        Status = nextStatus;
+        StatusEnteredAt = now;
+    }
 }

@@ -1,4 +1,5 @@
 using Oficina.Application.Common;
+using Oficina.Application.Metrics;
 using OpenTelemetry;
 using OpenTelemetry.Exporter;
 using OpenTelemetry.Metrics;
@@ -32,6 +33,11 @@ public static class ObservabilityExtensions
             {
                 metrics.AddAspNetCoreInstrumentation()
                     .AddMeter("System.Runtime")
+                    .AddMeter(BusinessMetrics.MeterName)
+                    .AddView(BusinessMetrics.StatusDurationName, new Base2ExponentialBucketHistogramConfiguration
+                    {
+                        TagKeys = ["status"]
+                    })
                     .AddView("http.server.request.duration", new Base2ExponentialBucketHistogramConfiguration
                     {
                         TagKeys = ["http.request.method", "http.route", "http.response.status_code"]

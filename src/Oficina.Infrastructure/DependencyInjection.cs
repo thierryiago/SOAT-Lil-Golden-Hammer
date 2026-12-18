@@ -29,9 +29,18 @@ public static class DependencyInjection
     {
         services.AddSingleton<ICorrelationContext, CorrelationContext>();
         services.AddTransient<CorrelationHttpMessageHandler>();
-        services.AddDbContext<AppDbContext>(options =>
+        services.AddTransient<WebhookFailureMetricsHandler>();
+        // The webhook handler owns the timeout so it can distinguish it from caller cancellation.
+        services.AddHttpClient("webhook", client => client.Timeout = Timeout.InfiniteTimeSpan)
+            .AddCorrelationPropagation()
+            .AddHttpMessageHandler<WebhookFailureMetricsHandler>();
+        services.AddSingleton<DatabaseCommandFailureInterceptor>();
+        services.AddSingleton<DatabaseConnectionFailureInterceptor>();
+        services.AddDbContext<AppDbContext>((provider, options) =>
         {
             options.UseNpgsql(connectionString);
+            options.AddInterceptors(provider.GetRequiredService<DatabaseCommandFailureInterceptor>(),
+                provider.GetRequiredService<DatabaseConnectionFailureInterceptor>());
         });
         services.AddScoped<ICustomerRepository, CustomerRepository>();
         services.AddScoped<IVehicleRepository, VehicleRepository>();
