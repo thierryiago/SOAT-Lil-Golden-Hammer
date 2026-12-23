@@ -75,9 +75,9 @@ builder.Services.AddSwaggerGen(options =>
         BearerFormat = "JWT",
         Description = "Informe somente o access token JWT."
     });
+    options.IncludeXmlComments(Path.Combine(AppContext.BaseDirectory, "Oficina.Api.xml"));
     options.OperationFilter<BearerSecurityOperationFilter>();
     options.OperationFilter<CorrelationOperationFilter>();
-    options.IncludeXmlComments(Path.Combine(AppContext.BaseDirectory, "Oficina.Api.xml"));
 });
 var app = builder.Build();
 

@@ -254,10 +254,10 @@ Sobem a aplicação inteira via `WebApplicationFactory<Program>` (`OficinaApiFac
 - **`JwtOpenApiContractTests`** / **`OpenApiContractTests`**: o documento OpenAPI descreve segurança Bearer apenas nas operações protegidas, e publica só os paths/DTOs administrativos versionados.
 - **`MetricsContractTests`**: rota de tempo de execução por serviço de oficina está disponível sob `/api/v1/metrics`.
   - **OK** (2026-08-27, item 16) — `Workshop_service_execution_time_should_reflect_a_real_finalized_order`: percorre uma OS real via HTTP até `Finalized` com um `WorkshopService` de duração estimada conhecida (30 min) e confirma que a métrica retorna `EstimatedTimeMinutes = 30` e `AverageTimeMinutes` não-nulo calculado de verdade (não fixa um valor exato de minutos porque o teste roda em tempo real/rápido, mas confirma que o número vem de um cálculo real, não só que a rota responde).
-- **`NotificationsControllerTests`**: `POST /api/v1/notifications/email` retorna 204 em caso de sucesso e 400 para e-mail inválido. Nenhuma das chamadas envia token — já era, implicitamente, evidência de que a rota é anônima; `AnonymousEndpointsTests` (abaixo) torna essa decisão explícita.
+- **`NotificationsControllerTests`**: `POST /api/v1/notifications/email` retorna 204 com token de admin, 400 para e-mail inválido e 403 com token de cliente. As antigas rotas anônimas de decisão (`approveBudget` e `rejectBudget`) não existem mais (AUTH-2, #170).
 - **`AnonymousEndpointsTests`** (2026-08-27, novo arquivo — docs/analise-gaps-e-cenarios-faltantes.md seção 2.1, itens 1–5): trava o limite de segurança/autorização atual da API.
   - **Erro** — `GET /api/v1/budgets` e `GET /api/v1/budgets/{id}` sem token retornam 401 (rota administrativa desde a ARCH-25, #89; até então eram anônimas por decisão).
-  - **OK/Decisão** — `POST /api/v1/notifications/email` funciona sem token (idem).
+  - **Erro** — `POST /api/v1/notifications/email` sem token retorna 401 (só admin desde a AUTH-2, #170; antes era anônimo por decisão).
   - **Erro** — `GET /api/v1/metrics/workshop-service/execution-time` sem token retorna 401 (rota administrativa).
   - **Erro** — `GET /api/v1/schedules` sem token retorna 401 (rota administrativa).
   - **Borda/Documentação** — não há RBAC: o mesmo token emitido por `POST /api/v1/auth/token` (sem credenciais, sem claims de role) cria **e** deleta um mecânico — qualquer token válido acessa qualquer rota administrativa. Guarda de regressão para o dia em que roles forem adicionadas.
@@ -307,10 +307,9 @@ Sobem a aplicação inteira via `WebApplicationFactory<Program>` (`OficinaApiFac
   - **OK** — `?date=YYYY-MM-DD` com a data de hoje inclui a ordem recém-aberta.
   - **Borda** — `?date=2000-01-01` (data sem nenhuma ordem agendada) retorna 404 (`SchedulesController` responde `NotFound("No schedules found.")` quando a lista vem vazia).
 
-- **`Domains/ServiceOrderTracking.cs` (`ServiceOrderTrackingTests`, 2026-08-27, item A / Parte 1.1)**: cobre o desenho confirmado para o futuro endpoint de consulta anônima do cliente — `GET /api/v1/service-orders/{id}/track?document={cpfOuCnpj}`. **O endpoint ainda não existe** (não foi implementado de propósito, só o teste).
-  - 🔴 **Vermelho de propósito** — `Track_should_return_order_status_when_document_matches_without_a_token`: espera 200 com o status da OS; hoje recebe 404 porque a rota não existe.
-  - **Verde "por coincidência"** — `Track_should_return_not_found_when_document_does_not_match_the_order_customer` e `Track_should_return_not_found_for_unknown_order_id`: ambos esperam 404, que é exatamente o que a rota inexistente retorna hoje para qualquer chamada — passam agora, mas não provam a regra de negócio (não vazar existência da OS); voltam a ser a prova real assim que o endpoint existir.
-  - **Verde "por coincidência"** — `Track_should_not_require_an_authorization_header`: confirma que a chamada não é 401; como a rota não existe, isso é trivialmente verdade hoje, mas vira a garantia real de "endpoint anônimo" quando implementado.
+- **`Domains/ServiceOrderTracking.cs` (`ServiceOrderTrackingTests`)**: rastreio da OS pelo cliente. Até a AUTH-2 (#170) o desenho era anônimo, com `?document=`; desde então exige token.
+  - **OK** — o cliente vê a própria OS e, em `GET /track`, só as próprias OS, mesmo informando outro documento. O admin vê qualquer OS e, em `GET /track`, informa `?document=`.
+  - **Erro** — OS de outro cliente → 403; sem token → 401; OS inexistente → 404; admin sem `document` → 400; token de cliente sem ID de cliente → 403.
 
 - **`Domains/Stock.cs` (`StockTests`)**: movimentação de estoque isolada + o fluxo real de consumo/devolução disparado pela Ordem de Serviço.
   - **OK** — `PUT .../entries` soma quantidade a um estoque zerado; `PUT .../consumptions` reduz quantidade existente; `PUT .../adjustments` substitui o valor absoluto (independente do anterior).

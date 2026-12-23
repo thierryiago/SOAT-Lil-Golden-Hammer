@@ -1,5 +1,6 @@
 using Oficina.Application.Budgets;
 using Oficina.Application.Budgets.UseCases;
+using Oficina.Application.Common;
 using Oficina.Application.Notifications;
 using Oficina.Application.ServiceOrderHistories;
 using Oficina.Application.Parts;
@@ -19,7 +20,8 @@ public sealed class UpdateServiceOrderUseCase(
     IStockRepository stocks,
     IServiceOrderHistoryRepository history,
     OpenBudgetFromServiceOrderUseCase openBudget,
-    ServiceOrderStatusNotifier notifier)
+    ServiceOrderStatusNotifier notifier,
+    IUnitOfWork unitOfWork)
 {
     private readonly IServiceOrderRepository _serviceOrderRepository = serviceOrders;
     private readonly IPartRepository _parts = parts;
@@ -48,6 +50,21 @@ public sealed class UpdateServiceOrderUseCase(
                 "The service order must have at least one workshop service for reapproval.");
         }
 
+        var previousStatus = serviceOrder.Status;
+        BudgetResponse? budget = null;
+        await unitOfWork.ExecuteInTransactionAsync(
+            async token => budget = await ApplyUpdateAsync(serviceOrder, request, hasItemChanges, token),
+            cancellationToken);
+        await notifier.NotifyAsync(serviceOrder, previousStatus, cancellationToken, budget);
+        return ServiceOrderResponseMapper.MapDetail(serviceOrder);
+    }
+
+    private async Task<BudgetResponse?> ApplyUpdateAsync(
+        ServiceOrder serviceOrder,
+        UpdateServiceOrderRequest request,
+        bool hasItemChanges,
+        CancellationToken cancellationToken)
+    {
         IReadOnlyCollection<ServiceOrderWorkshop>? workshopServices = null;
         IReadOnlyCollection<ServiceOrderWorkshop> newWorkshopServices = Array.Empty<ServiceOrderWorkshop>();
         if (request.WorkshopServiceIds is not null)
@@ -84,14 +101,10 @@ public sealed class UpdateServiceOrderUseCase(
 
         await _serviceOrderRepository.UpdateAsync(serviceOrder, newParts, newWorkshopServices, cancellationToken);
         await RecordHistoryAsync(serviceOrder, previousStatus, cancellationToken);
-        BudgetResponse? budget = null;
-        if (previousStatus != ServiceOrderStatus.AwaitingApproval &&
-            serviceOrder.Status == ServiceOrderStatus.AwaitingApproval)
-        {
-            budget = await _openBudget.OpenFromServiceOrderAsync(serviceOrder.Id, cancellationToken);
-        }
-        await notifier.NotifyAsync(serviceOrder, previousStatus, cancellationToken, budget);
-        return ServiceOrderResponseMapper.MapDetail(serviceOrder);
+        return previousStatus != ServiceOrderStatus.AwaitingApproval &&
+            serviceOrder.Status == ServiceOrderStatus.AwaitingApproval
+            ? await _openBudget.OpenFromServiceOrderAsync(serviceOrder.Id, cancellationToken)
+            : null;
     }
 
     private static bool HasItemChanges(ServiceOrder serviceOrder, UpdateServiceOrderRequest request)
@@ -208,7 +221,7 @@ public sealed class UpdateServiceOrderUseCase(
             }
         }
 
-        foreach (var stock in touchedStocks.Values)
+        foreach (var stock in touchedStocks.Values.OrderBy(stock => stock.PartId))
         {
             await _stocks.UpdateAsync(stock, cancellationToken);
         }

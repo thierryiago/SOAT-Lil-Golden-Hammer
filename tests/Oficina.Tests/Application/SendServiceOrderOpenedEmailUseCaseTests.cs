@@ -100,7 +100,7 @@ public sealed class SendServiceOrderOpenedEmailUseCaseTests
         public Task SendEmailAsync(SendEmailNotificationRequest request, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
-        public Task SendBudgetAwaitingApprovalAsync(string customerName, string customerEmail, BudgetResponse budget,
+        public Task SendBudgetAwaitingApprovalAsync(string customerName, string customerEmail, string customerDocument, BudgetResponse budget,
             CancellationToken cancellationToken, ServiceOrderStatusEmail? context = null) =>
             throw new NotSupportedException();
 

@@ -1,11 +1,16 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.OpenApi.Models;
+using Oficina.Api.Authentication;
 using Swashbuckle.AspNetCore.SwaggerGen;
 
 namespace Oficina.Api.OpenApi;
 
 public sealed class BearerSecurityOperationFilter : IOperationFilter
 {
+    public const string AdminProfile = "Perfil exigido: admin.";
+    public const string AdminOrCustomerProfile =
+        "Perfis aceitos: admin ou cliente. O cliente acessa só os próprios dados.";
+
     public void Apply(OpenApiOperation operation, OperationFilterContext context)
     {
         var actionAttributes = context.MethodInfo.GetCustomAttributes(true);
@@ -17,8 +22,10 @@ public sealed class BearerSecurityOperationFilter : IOperationFilter
             return;
         }
 
-        if (!actionAttributes.OfType<IAuthorizeData>().Any()
-            && !controllerAttributes.OfType<IAuthorizeData>().Any())
+        var policies = actionAttributes.OfType<IAuthorizeData>()
+            .Concat(controllerAttributes.OfType<IAuthorizeData>())
+            .ToList();
+        if (policies.Count == 0)
         {
             return;
         }
@@ -34,5 +41,27 @@ public sealed class BearerSecurityOperationFilter : IOperationFilter
                 }
             }] = []
         });
+
+        var profile = ProfileOf(policies);
+        if (profile is null)
+        {
+            return;
+        }
+
+        operation.Description = string.IsNullOrWhiteSpace(operation.Description)
+            ? profile
+            : $"{profile}\n\n{operation.Description}";
+    }
+
+    private static string? ProfileOf(IReadOnlyCollection<IAuthorizeData> policies)
+    {
+        if (policies.Any(policy => policy.Policy == AuthorizationPolicies.Admin))
+        {
+            return AdminProfile;
+        }
+
+        return policies.Any(policy => policy.Policy == AuthorizationPolicies.AdminOrCustomer)
+            ? AdminOrCustomerProfile
+            : null;
     }
 }

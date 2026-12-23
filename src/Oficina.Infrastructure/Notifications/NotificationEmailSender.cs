@@ -23,9 +23,10 @@ public sealed class NotificationEmailSender(
     public Task SendBudgetAwaitingApprovalAsync(
         string customerName,
         string customerEmail,
+        string customerDocument,
         BudgetResponse budget,
         CancellationToken cancellationToken, ServiceOrderStatusEmail? context = null) =>
-        _sendBudgetAwaitingApproval.SendBudgetAwaitingApprovalAsync(customerName, customerEmail, budget, cancellationToken, context);
+        _sendBudgetAwaitingApproval.SendBudgetAwaitingApprovalAsync(customerName, customerEmail, customerDocument, budget, cancellationToken, context);
 
     public Task SendVehicleReadyForPickupAsync(
         string customerName,

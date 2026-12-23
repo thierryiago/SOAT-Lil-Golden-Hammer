@@ -5,7 +5,7 @@
 
 ## 1. Visão geral
 
-API REST (.NET 10 / ASP.NET Core, C#) para gestão de uma oficina mecânica: clientes, veículos, peças, estoque, mecânicos, catálogo de serviços, ordens de serviço (com fluxo de status), orçamentos, histórico de OS, métricas e notificações por e-mail. Autenticação via JWT Bearer (token técnico único, sem usuários/senhas). Persistência em PostgreSQL via EF Core (Npgsql).
+API REST (.NET 10 / ASP.NET Core, C#) para gestão de uma oficina mecânica: clientes, veículos, peças, estoque, mecânicos, catálogo de serviços, ordens de serviço (com fluxo de status), orçamentos, histórico de OS, métricas e notificações por e-mail. Autenticação via JWT Bearer com dois perfis, admin (token técnico) e cliente (token emitido a partir do CPF), sem usuários/senhas. Persistência em PostgreSQL via EF Core (Npgsql).
 
 Solução (`Oficina.sln`) em Clean Architecture, 4 camadas + 2 projetos de teste:
 
@@ -51,11 +51,11 @@ Ordem de bootstrap:
 
 ## 4. Autenticação (`src/Oficina.Api/Authentication/`)
 
-Modelo simples de **token técnico único** (não há cadastro de usuário/senha):
-- `POST /api/v1/auth/token` (`AuthController`, `[AllowAnonymous]`) → gera e devolve um `AccessTokenResponse` via `IAccessTokenGenerator` (`JwtAccessTokenGenerator`).
-- Todos os demais endpoints (exceto `NotificationsController` e a rota de token) exigem `[Authorize]` com Bearer JWT.
+Dois perfis, pela claim `role` do JWT (não há cadastro de usuário/senha):
+- **Admin**: `POST /api/v1/auth/token` (`AuthController`, `[AllowAnonymous]`) → gera e devolve um `AccessTokenResponse` via `IAccessTokenGenerator` (`JwtAccessTokenGenerator`), com `role=admin`.
+- **Cliente**: token com `role=customer` e `sub` = ID do cliente, emitido pela Lambda em `POST /auth/cpf` (atrás do API Gateway).
+- Policies em `AuthorizationPolicies`: `Admin`, `AdminOrCustomer` e `CustomerOwnership` (o cliente só acessa os próprios dados). Todos os endpoints, exceto a rota de token e os health checks, exigem Bearer JWT. A matriz rota × perfil está no README, seção "Autenticação e autorização".
 - `JwtOptions`: `Issuer`, `Audience`, `SigningKey` (HMAC simétrica), `ExpirationMinutes` (default 120). Validado por `JwtOptionsValidator`.
-- **Atenção**: `BudgetsController` e `NotificationsController` atualmente **não têm `[Authorize]`** — endpoints públicos. Vale confirmar se isso é intencional antes de mudanças de segurança.
 
 ## 5. Camada Domain (`src/Oficina.Domain/`)
 
@@ -308,9 +308,9 @@ Todos com `[ApiController]`, prefixo `api/v1/...`, a maioria `[Authorize]` (JWT 
 | `ServiceOrdersController` | `/api/v1/service-orders` | JWT | `GET` (lista simples, não paginada), `GET /{id}`, `POST` (Open), `POST /with-items` (OpenWithItems — cliente por documento e veículo por placa, reaproveitados ou cadastrados; já com serviços e peças, vai direto para `AwaitingApproval`), `PUT` (Update, id no body), `POST /{id}/approve`, `POST /{id}/cancel`, `POST /{id}/finalize`, `POST /{id}/deliver` |
 | `ServiceOrderHistoriesController` | `/api/v1/service-order-history` | JWT | `GET` (tudo), `GET /service-order/{serviceOrderId}` |
 | `SchedulesController` | `/api/v1/schedules` | JWT | `GET ?date=` → agenda de OS (por data ou todas); 404 se vazio |
-| `BudgetsController` | `/api/v1/budgets` | JWT | `GET` (paginado), `GET /{id}` — **sem criação/edição exposta** |
+| `BudgetsController` | `/api/v1/budgets` | JWT | `GET` (paginado) e `GET /{id}` (admin); `POST /{id}/approve` e `POST /{id}/reject` (cliente dono ou admin) — **sem criação/edição exposta** |
 | `MetricsController` | `/api/v1/metrics` | JWT | `GET /workshop-service/execution-time` |
-| `NotificationsController` | `/api/v1/notifications` | **sem `[Authorize]`** | `POST /email` → dispara e-mail avulso |
+| `NotificationsController` | `/api/v1/notifications` | JWT (admin) | `POST /email` → dispara e-mail avulso |
 
 Infra transversal: `/health` e `/health/live` (liveness), `/health/ready` (readiness com Postgres), `/swagger` (UI + JSON), `BearerSecurityOperationFilter` (`src/Oficina.Api/OpenApi/`) injeta o requisito de segurança Bearer nos endpoints do Swagger.
 
@@ -332,7 +332,7 @@ Infra transversal: `/health` e `/health/live` (liveness), `/health/ready` (readi
 
 ## 12. Pontos de atenção para próximas mudanças
 
-- `NotificationsController` não exige `[Authorize]` por decisão (2026-08-27), travada em `AnonymousEndpointsTests`. `BudgetsController` passou a exigir JWT na ARCH-25 (#89).
+- `AnonymousEndpointsTests` só aceita como anônimas a rota de token, os health checks e a raiz. `NotificationsController` deixou de ser anônimo na AUTH-2 (#170), que reverteu a decisão de 2026-08-27.
 - `StockService.CreateAsync` existe na camada de aplicação mas não há `POST /api/v1/stocks` no controller — criação de estoque só acontece implicitamente na 1ª movimentação.
 - `BudgetsController` expõe somente leitura; `OpenBudgetFromServiceOrderUseCase` cria orçamentos automaticamente na transição da OS para `AwaitingApproval`, sem endpoint de abertura manual. A regressão das FKs de peças e serviços é coberta por `OpenBudgetFromServiceOrderUseCaseTests`.
 - Código morto comentado em `Part.cs` (`AdjustStock`/`WithdrawStock`) — o controle real de estoque está em `StockPart`, não em `Part`. Não reativar esse código sem revisar duplicidade de responsabilidade.

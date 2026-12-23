@@ -90,7 +90,7 @@ public static class DependencyInjection
         services.AddScoped<GetBudgetByIdUseCase>();
         services.AddScoped<OpenBudgetFromServiceOrderUseCase>();
         services.AddScoped<SetBudgetApprovalByServiceOrderUseCase>();
-        services.AddScoped<SetBudgetApprovalByBudgetIdUseCase>();
+        services.AddScoped<DecideBudgetUseCase>();
         return services;
     }
 }

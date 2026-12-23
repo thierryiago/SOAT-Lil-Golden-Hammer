@@ -35,6 +35,8 @@ public sealed class CustomerAuthorizationTests(OficinaApiFactory factory) : ICla
         { "GET", "/api/v1/stocks" },
         { "GET", "/api/v1/workshop-services" },
         { "GET", "/api/v1/budgets" },
+        { "GET", $"/api/v1/budgets/{AnyId}" },
+        { "POST", "/api/v1/notifications/email" },
         { "GET", "/api/v1/schedules" },
         { "GET", "/api/v1/service-order-history" },
         { "GET", "/api/v1/metrics/workshop-service/execution-time" }

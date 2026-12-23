@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
@@ -91,6 +92,7 @@ public sealed class CorrelationContractTests
             services.AddSingleton<IEmailTransport>(new ThrowingTransport(unexpected));
         }));
         using var client = configured.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", TestTokens.Admin());
         client.DefaultRequestHeaders.Add(CorrelationId.HeaderName, "error-request");
 
         using var response = await client.PostAsJsonAsync("/api/v1/notifications/email", new { email = "customer@example.test" });
@@ -116,6 +118,7 @@ public sealed class CorrelationContractTests
         var capture = new JsonCapture();
         using var factory = new OficinaApiFactory(configuration => configuration.WriteTo.Sink(capture));
         using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", TestTokens.Admin());
         var cpf = TestDocuments.ValidCpf(12345);
         using var tracking = await client.GetAsync($"/api/v1/service-orders/track?document={cpf}&email=customer@example.test");
         using var validation = await client.PostAsJsonAsync("/api/v1/notifications/email", new { email = "invalid-email" });
@@ -165,6 +168,7 @@ public sealed class CorrelationContractTests
             services.AddSingleton<ISmtpMessageSender>(sender);
         }));
         using var client = configured.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", TestTokens.Admin());
         client.DefaultRequestHeaders.Add(CorrelationId.HeaderName, "smtp-request");
         using var response = await client.PostAsJsonAsync("/api/v1/notifications/email", new { email = "customer@example.test" });
 

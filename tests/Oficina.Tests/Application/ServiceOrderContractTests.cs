@@ -1,5 +1,7 @@
 using Oficina.Application.Budgets;
 using Oficina.Application.Budgets.UseCases;
+using Oficina.Application.Budgets.UseCases.Queries;
+using Oficina.Application.Common;
 using Oficina.Application.Customers;
 using Oficina.Application.Notifications;
 using Oficina.Application.ServiceOrderHistories;
@@ -197,12 +199,42 @@ public sealed partial class ServiceOrderContractTests
         await budgets.AddAsync(budget, CancellationToken.None);
         var cancelServiceOrder = new CancelServiceOrderUseCase(
             orders, new FakeServiceOrderHistoryRepository(), new SetBudgetApprovalByServiceOrderUseCase(budgets), stocks,
-            CreateNotifier(customers, new FakeVehicleRepository(), new FakeEmailSender()));
+            CreateNotifier(customers, new FakeVehicleRepository(), new FakeEmailSender()),
+            new FakeUnitOfWork());
 
         var response = await cancelServiceOrder.ExecuteAsync(serviceOrder.Id, CancellationToken.None);
 
         Assert.Equal(nameof(ServiceOrderStatus.Rejected), response.Status);
         Assert.Null(await stocks.GetByPartIdAsync(orphanPartId, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Stock_should_be_reserved_and_returned_in_the_same_part_order()
+    {
+        var context = await CreateOpenedOrderAsync();
+        var extraParts = Enumerable.Range(1, 4)
+            .Select(index => Part.Create($"Peca {index}", $"ORD-{index}", 10m, EnumPartKind.Part))
+            .ToList();
+        foreach (var part in extraParts)
+        {
+            await context.Parts.AddAsync(part, CancellationToken.None);
+            await context.Stocks.AddAsync(StockPart.Create(part.Id, 10), CancellationToken.None);
+        }
+
+        var expectedOrder = extraParts.Select(part => part.Id).Order().ToList();
+        await AdvanceToInDiagnosisAsync(context);
+
+        await context.UpdateServiceOrder.ExecuteAsync(
+            new UpdateServiceOrderRequest(
+                context.ServiceOrderId,
+                Parts: expectedOrder.AsEnumerable().Reverse().Select(id => new AddPartToServiceOrderRequest(id, 1)).ToList(),
+                WorkshopServiceIds: [context.WorkshopServiceId]),
+            CancellationToken.None);
+        Assert.Equal(expectedOrder, context.Stocks.UpdatedPartIds);
+
+        context.Stocks.UpdatedPartIds.Clear();
+        await context.CancelServiceOrder.ExecuteAsync(context.ServiceOrderId, CancellationToken.None);
+        Assert.Equal(expectedOrder, context.Stocks.UpdatedPartIds);
     }
 
     [Fact]
@@ -341,7 +373,7 @@ public sealed partial class ServiceOrderContractTests
         var context = await CreateOpenedOrderAsync();
         await AdvanceToInDiagnosisAsync(context);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        await Assert.ThrowsAsync<ServiceOrderNotAwaitingApprovalException>(() =>
             context.ApproveServiceOrder.ExecuteAsync(context.ServiceOrderId, CancellationToken.None));
     }
 
@@ -404,7 +436,7 @@ public sealed partial class ServiceOrderContractTests
     }
 
     [Fact]
-    public async Task ApproveAsync_should_keep_budget_decision_when_budget_was_already_decided_by_email_link()
+    public async Task ApproveAsync_should_keep_budget_decision_when_budget_was_already_decided()
     {
         var context = await CreateOpenedOrderAsync();
         await AdvanceToAwaitingApprovalAsync(context);
@@ -412,7 +444,7 @@ public sealed partial class ServiceOrderContractTests
             context.ServiceOrderId,
             CancellationToken.None);
 
-        await context.SetBudgetApprovalByBudgetId.SetApprovalByBudgetIdAsync(budget!.Id, true, CancellationToken.None);
+        budget!.SetApproval(true);
         var response = await context.ApproveServiceOrder.ExecuteAsync(context.ServiceOrderId, CancellationToken.None);
         var decidedBudget = await context.Budgets.GetByServiceOrderIdAsync(
             context.ServiceOrderId,
@@ -420,6 +452,69 @@ public sealed partial class ServiceOrderContractTests
 
         Assert.Equal(nameof(ServiceOrderStatus.InExecution), response.Status);
         Assert.True(decidedBudget!.IsApproved);
+    }
+
+    [Theory]
+    [InlineData(true, nameof(ServiceOrderStatus.InExecution))]
+    [InlineData(false, nameof(ServiceOrderStatus.Rejected))]
+    public async Task DecideBudget_should_decide_the_budget_and_the_service_order(bool approved, string expectedStatus)
+    {
+        var context = await CreateOpenedOrderAsync();
+        await AdvanceToAwaitingApprovalAsync(context);
+        var budget = await context.Budgets.GetByServiceOrderIdAsync(context.ServiceOrderId, CancellationToken.None);
+
+        var response = await context.DecideBudget.ExecuteAsync(
+            await GetBudgetResponseAsync(context, budget!.Id), approved, CancellationToken.None);
+
+        Assert.Equal(expectedStatus, response.Status);
+        Assert.Equal(approved, budget.IsApproved);
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task DecideBudget_should_refuse_a_decided_budget_without_changing_the_service_order(
+        bool previousDecision, bool requestedDecision)
+    {
+        var context = await CreateOpenedOrderAsync();
+        await AdvanceToAwaitingApprovalAsync(context);
+        var budget = await context.Budgets.GetByServiceOrderIdAsync(context.ServiceOrderId, CancellationToken.None);
+        budget!.SetApproval(previousDecision);
+        var budgetResponse = await GetBudgetResponseAsync(context, budget.Id);
+
+        var exception = await Assert.ThrowsAsync<ConflictException>(() =>
+            context.DecideBudget.ExecuteAsync(budgetResponse, requestedDecision, CancellationToken.None));
+        var order = await context.Orders.GetByIdAsync(context.ServiceOrderId, CancellationToken.None);
+
+        Assert.Equal(previousDecision ? "Budget is already approved." : "Budget is already rejected.", exception.Message);
+        Assert.Equal(previousDecision, budget.IsApproved);
+        Assert.Equal(ServiceOrderStatus.AwaitingApproval, order!.Status);
+    }
+
+    [Theory]
+    [InlineData(true, true, ServiceOrderStatus.InExecution)]
+    [InlineData(true, false, ServiceOrderStatus.InExecution)]
+    [InlineData(false, true, ServiceOrderStatus.Rejected)]
+    [InlineData(false, false, ServiceOrderStatus.Rejected)]
+    public async Task DecideBudget_should_report_a_conflict_when_another_decision_changed_the_order_first(
+        bool firstDecision, bool secondDecision, ServiceOrderStatus expectedStatus)
+    {
+        var context = await CreateOpenedOrderAsync();
+        await AdvanceToAwaitingApprovalAsync(context);
+        var budget = await context.Budgets.GetByServiceOrderIdAsync(context.ServiceOrderId, CancellationToken.None);
+        var staleBudget = await GetBudgetResponseAsync(context, budget!.Id);
+        await context.DecideBudget.ExecuteAsync(staleBudget, firstDecision, CancellationToken.None);
+
+        var exception = await Assert.ThrowsAsync<ConflictException>(() =>
+            context.DecideBudget.ExecuteAsync(staleBudget, secondDecision, CancellationToken.None));
+        var order = await context.Orders.GetByIdAsync(context.ServiceOrderId, CancellationToken.None);
+
+        Assert.Equal("The service order of this budget is no longer awaiting approval.", exception.Message);
+        Assert.IsType<ServiceOrderNotAwaitingApprovalException>(exception.InnerException);
+        Assert.Equal(expectedStatus, order!.Status);
+        Assert.Equal(firstDecision, budget.IsApproved);
     }
 
     [Fact]
@@ -615,7 +710,7 @@ public sealed partial class ServiceOrderContractTests
         var context = await CreateOpenedOrderAsync();
         await AdvanceToInDiagnosisAsync(context);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        await Assert.ThrowsAsync<ServiceOrderNotAwaitingApprovalException>(() =>
             context.CancelServiceOrder.ExecuteAsync(context.ServiceOrderId, CancellationToken.None));
     }
 
@@ -643,7 +738,7 @@ public sealed partial class ServiceOrderContractTests
     }
 
     [Fact]
-    public async Task CancelAsync_should_keep_budget_decision_when_budget_was_already_decided_by_email_link()
+    public async Task CancelAsync_should_keep_budget_decision_when_budget_was_already_decided()
     {
         var context = await CreateOpenedOrderAsync();
         await AdvanceToInDiagnosisAsync(context);
@@ -657,7 +752,7 @@ public sealed partial class ServiceOrderContractTests
             context.ServiceOrderId,
             CancellationToken.None);
 
-        await context.SetBudgetApprovalByBudgetId.SetApprovalByBudgetIdAsync(budget!.Id, false, CancellationToken.None);
+        budget!.SetApproval(false);
         var response = await context.CancelServiceOrder.ExecuteAsync(context.ServiceOrderId, CancellationToken.None);
         var decidedBudget = await context.Budgets.GetByServiceOrderIdAsync(
             context.ServiceOrderId,
@@ -818,6 +913,9 @@ public sealed partial class ServiceOrderContractTests
         IServiceOrderRepository orders) =>
         new(orders, customers, vehicles, CreateNotifier(customers, vehicles, new FakeEmailSender()));
 
+    private static async Task<BudgetResponse> GetBudgetResponseAsync(ServiceOrderTestContext context, Guid budgetId) =>
+        (await new GetBudgetByIdUseCase(context.Budgets).GetByIdAsync(budgetId, CancellationToken.None))!;
+
     private sealed record ServiceOrderTestContext(
         ApproveServiceOrderUseCase ApproveServiceOrder,
         CancelServiceOrderUseCase CancelServiceOrder,
@@ -827,7 +925,8 @@ public sealed partial class ServiceOrderContractTests
         GetServiceOrderByIdUseCase GetServiceOrderById,
         ListSchedulesUseCase ListSchedules,
         ListSchedulesByDateUseCase ListSchedulesByDate,
-        SetBudgetApprovalByBudgetIdUseCase SetBudgetApprovalByBudgetId,
+        DecideBudgetUseCase DecideBudget,
+        FakePartRepository Parts,
         FakeStockRepository Stocks,
         FakeServiceOrderHistoryRepository History,
         FakeServiceOrderRepository Orders,
@@ -868,10 +967,10 @@ public sealed partial class ServiceOrderContractTests
 
         var openBudget = new OpenBudgetFromServiceOrderUseCase(budgets, orders, parts, workshopServices, new BudgetFactory());
         var setBudgetApprovalByServiceOrder = new SetBudgetApprovalByServiceOrderUseCase(budgets);
-        var setBudgetApprovalByBudgetId = new SetBudgetApprovalByBudgetIdUseCase(budgets);
         var notifier = new ServiceOrderStatusNotifier(customers, vehicles, CreateNotificationEmailSender(emailSender), logger);
-        var approveServiceOrder = new ApproveServiceOrderUseCase(orders, history, setBudgetApprovalByServiceOrder, notifier);
-        var cancelServiceOrder = new CancelServiceOrderUseCase(orders, history, setBudgetApprovalByServiceOrder, stocks, notifier);
+        var approveServiceOrder = new ApproveServiceOrderUseCase(orders, history, setBudgetApprovalByServiceOrder, notifier, new FakeUnitOfWork());
+        var cancelServiceOrder = new CancelServiceOrderUseCase(orders, history, setBudgetApprovalByServiceOrder, stocks, notifier, new FakeUnitOfWork());
+        var decideBudget = new DecideBudgetUseCase(approveServiceOrder, cancelServiceOrder);
         var finalizeServiceOrder = new FinalizeServiceOrderUseCase(orders, history, notifier);
         var deliverServiceOrder = new DeliverServiceOrderUseCase(orders, history, notifier);
         var openServiceOrder = new OpenServiceOrderUseCase(orders, customers, vehicles, notifier);
@@ -882,7 +981,8 @@ public sealed partial class ServiceOrderContractTests
             stocks,
             history,
             openBudget,
-            notifier);
+            notifier,
+            new FakeUnitOfWork());
         var getServiceOrderById = new GetServiceOrderByIdUseCase(orders);
         var listSchedules = new ListSchedulesUseCase(orders);
         var listSchedulesByDate = new ListSchedulesByDateUseCase(orders);
@@ -899,7 +999,8 @@ public sealed partial class ServiceOrderContractTests
             getServiceOrderById,
             listSchedules,
             listSchedulesByDate,
-            setBudgetApprovalByBudgetId,
+            decideBudget,
+            parts,
             stocks,
             history,
             orders,
@@ -991,12 +1092,13 @@ public sealed partial class ServiceOrderContractTests
 
     private sealed class FakeStockRepository : IStockRepository
     {
+        public List<Guid> UpdatedPartIds { get; } = [];
         private readonly Dictionary<Guid, StockPart> _items = new();
         public Task<IReadOnlyCollection<StockPart>> ListAsync(CancellationToken cancellationToken) => Task.FromResult<IReadOnlyCollection<StockPart>>(_items.Values.ToList());
         public Task<StockPart?> GetByIdAsync(Guid id, CancellationToken cancellationToken) => Task.FromResult(_items.GetValueOrDefault(id));
         public Task<StockPart?> GetByPartIdAsync(Guid partId, CancellationToken cancellationToken) => Task.FromResult(_items.Values.FirstOrDefault(stock => stock.PartId == partId));
         public Task AddAsync(StockPart stockPart, CancellationToken cancellationToken) { _items[stockPart.Id] = stockPart; return Task.CompletedTask; }
-        public Task UpdateAsync(StockPart stockPart, CancellationToken cancellationToken) { _items[stockPart.Id] = stockPart; return Task.CompletedTask; }
+        public Task UpdateAsync(StockPart stockPart, CancellationToken cancellationToken) { UpdatedPartIds.Add(stockPart.PartId); _items[stockPart.Id] = stockPart; return Task.CompletedTask; }
     }
 
     private static ServiceOrderStatusNotifier CreateNotifier(ICustomerRepository customers, IVehicleRepository vehicles, IEmailTransport transport) =>

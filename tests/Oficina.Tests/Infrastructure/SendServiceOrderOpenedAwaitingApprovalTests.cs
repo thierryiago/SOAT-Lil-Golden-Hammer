@@ -34,12 +34,10 @@ public sealed class SendServiceOrderOpenedAwaitingApprovalTests
         Assert.Contains("<li>Troca de oleo | Preço unitário: 100.00</li>", body);
         Assert.Contains("<li>Filtro | Quantidade: 2 | Preço unitário: 10.00 | Total: 20.00</li>", body);
         Assert.Contains("<strong>Valor total:</strong> 120.00", body);
-        Assert.Contains(
-            $"href=\"https://oficina.example.test/api/v1/notifications/approveBudget?budgetId={email.Budget.Id}\"",
-            body);
-        Assert.Contains(
-            $"href=\"https://oficina.example.test/api/v1/notifications/rejectBudget?budgetId={email.Budget.Id}\"",
-            body);
+        Assert.Contains("<code>POST https://oficina.example.test/auth/cpf</code>", body);
+        Assert.Contains($"<code>POST https://oficina.example.test/api/v1/budgets/{email.Budget.Id}/approve</code>", body);
+        Assert.Contains($"<code>POST https://oficina.example.test/api/v1/budgets/{email.Budget.Id}/reject</code>", body);
+        Assert.DoesNotContain("href=", body);
     }
 
     [Fact]
@@ -109,7 +107,7 @@ public sealed class SendServiceOrderOpenedAwaitingApprovalTests
             new SendServiceOrderOpenedAwaitingApproval(transport, CreateDecisionLinks()));
         var budget = CreateEmail().Budget;
 
-        await notifications.SendBudgetAwaitingApprovalAsync("Pedro", "pedro@example.com", budget, CancellationToken.None);
+        await notifications.SendBudgetAwaitingApprovalAsync("Pedro", "pedro@example.com", "52998224725", budget, CancellationToken.None);
 
         Assert.Equal("Pedro - Orçamento aguardando aprovação", transport.Subject);
         Assert.DoesNotContain("OS aberta", transport.Body);
