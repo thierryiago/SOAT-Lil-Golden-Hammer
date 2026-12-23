@@ -265,7 +265,7 @@ public class AppDbContext : DbContext
         }
         catch (Exception exception) when (IsConcurrencyConflict(exception))
         {
-            throw new ConflictException("The record was changed by another request. Reload it and try again.");
+            throw new ConflictException("The record was changed by another request. Reload it and try again.", exception);
         }
     }
 

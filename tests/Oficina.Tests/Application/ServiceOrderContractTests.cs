@@ -1,5 +1,6 @@
 using Oficina.Application.Budgets;
 using Oficina.Application.Budgets.UseCases;
+using Oficina.Application.Budgets.UseCases.Queries;
 using Oficina.Application.Common;
 using Oficina.Application.Customers;
 using Oficina.Application.Notifications;
@@ -462,7 +463,8 @@ public sealed partial class ServiceOrderContractTests
         await AdvanceToAwaitingApprovalAsync(context);
         var budget = await context.Budgets.GetByServiceOrderIdAsync(context.ServiceOrderId, CancellationToken.None);
 
-        var response = await context.DecideBudget.ExecuteAsync(budget!.Id, approved, CancellationToken.None);
+        var response = await context.DecideBudget.ExecuteAsync(
+            await GetBudgetResponseAsync(context, budget!.Id), approved, CancellationToken.None);
 
         Assert.Equal(expectedStatus, response.Status);
         Assert.Equal(approved, budget.IsApproved);
@@ -480,25 +482,15 @@ public sealed partial class ServiceOrderContractTests
         await AdvanceToAwaitingApprovalAsync(context);
         var budget = await context.Budgets.GetByServiceOrderIdAsync(context.ServiceOrderId, CancellationToken.None);
         budget!.SetApproval(previousDecision);
+        var budgetResponse = await GetBudgetResponseAsync(context, budget.Id);
 
         var exception = await Assert.ThrowsAsync<ConflictException>(() =>
-            context.DecideBudget.ExecuteAsync(budget.Id, requestedDecision, CancellationToken.None));
+            context.DecideBudget.ExecuteAsync(budgetResponse, requestedDecision, CancellationToken.None));
         var order = await context.Orders.GetByIdAsync(context.ServiceOrderId, CancellationToken.None);
 
         Assert.Equal(previousDecision ? "Budget is already approved." : "Budget is already rejected.", exception.Message);
         Assert.Equal(previousDecision, budget.IsApproved);
         Assert.Equal(ServiceOrderStatus.AwaitingApproval, order!.Status);
-    }
-
-    [Fact]
-    public async Task DecideBudget_should_throw_when_budget_is_not_found()
-    {
-        var context = await CreateOpenedOrderAsync();
-
-        var exception = await Assert.ThrowsAsync<KeyNotFoundException>(() =>
-            context.DecideBudget.ExecuteAsync(Guid.NewGuid(), true, CancellationToken.None));
-
-        Assert.Equal("Budget was not found.", exception.Message);
     }
 
     [Fact]
@@ -897,6 +889,9 @@ public sealed partial class ServiceOrderContractTests
         IServiceOrderRepository orders) =>
         new(orders, customers, vehicles, CreateNotifier(customers, vehicles, new FakeEmailSender()));
 
+    private static async Task<BudgetResponse> GetBudgetResponseAsync(ServiceOrderTestContext context, Guid budgetId) =>
+        (await new GetBudgetByIdUseCase(context.Budgets).GetByIdAsync(budgetId, CancellationToken.None))!;
+
     private sealed record ServiceOrderTestContext(
         ApproveServiceOrderUseCase ApproveServiceOrder,
         CancelServiceOrderUseCase CancelServiceOrder,
@@ -951,7 +946,7 @@ public sealed partial class ServiceOrderContractTests
         var notifier = new ServiceOrderStatusNotifier(customers, vehicles, CreateNotificationEmailSender(emailSender), logger);
         var approveServiceOrder = new ApproveServiceOrderUseCase(orders, history, setBudgetApprovalByServiceOrder, notifier, new FakeUnitOfWork());
         var cancelServiceOrder = new CancelServiceOrderUseCase(orders, history, setBudgetApprovalByServiceOrder, stocks, notifier, new FakeUnitOfWork());
-        var decideBudget = new DecideBudgetUseCase(budgets, approveServiceOrder, cancelServiceOrder);
+        var decideBudget = new DecideBudgetUseCase(approveServiceOrder, cancelServiceOrder);
         var finalizeServiceOrder = new FinalizeServiceOrderUseCase(orders, history, notifier);
         var deliverServiceOrder = new DeliverServiceOrderUseCase(orders, history, notifier);
         var openServiceOrder = new OpenServiceOrderUseCase(orders, customers, vehicles, notifier);

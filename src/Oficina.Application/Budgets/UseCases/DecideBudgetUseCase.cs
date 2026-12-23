@@ -5,18 +5,14 @@ using Oficina.Application.ServiceOrders.UseCases;
 namespace Oficina.Application.Budgets.UseCases;
 
 public sealed class DecideBudgetUseCase(
-    IBudgetRepository budgets,
     ApproveServiceOrderUseCase approveServiceOrder,
     CancelServiceOrderUseCase cancelServiceOrder)
 {
     public async Task<ServiceOrderDetailResponse> ExecuteAsync(
-        Guid budgetId,
+        BudgetResponse budget,
         bool approved,
         CancellationToken cancellationToken)
     {
-        var budget = await budgets.GetByIdAsync(budgetId, cancellationToken)
-            ?? throw new KeyNotFoundException("Budget was not found.");
-
         if (budget.IsApproved.HasValue)
         {
             throw new ConflictException(

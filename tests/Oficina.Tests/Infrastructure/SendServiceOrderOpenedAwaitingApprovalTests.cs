@@ -107,7 +107,7 @@ public sealed class SendServiceOrderOpenedAwaitingApprovalTests
             new SendServiceOrderOpenedAwaitingApproval(transport, CreateDecisionLinks()));
         var budget = CreateEmail().Budget;
 
-        await notifications.SendBudgetAwaitingApprovalAsync("Pedro", "pedro@example.com", budget, CancellationToken.None);
+        await notifications.SendBudgetAwaitingApprovalAsync("Pedro", "pedro@example.com", "52998224725", budget, CancellationToken.None);
 
         Assert.Equal("Pedro - Orçamento aguardando aprovação", transport.Subject);
         Assert.DoesNotContain("OS aberta", transport.Body);

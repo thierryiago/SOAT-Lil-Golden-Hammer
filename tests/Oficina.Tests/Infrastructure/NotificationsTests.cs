@@ -41,7 +41,7 @@ public sealed class NotificationsTests
     }
 
     [Fact]
-    public async Task SendBudgetAwaitingApproval_should_send_budget_as_html_with_decision_buttons()
+    public async Task SendBudgetAwaitingApproval_should_send_budget_as_html_with_decision_instructions()
     {
         var sender = new FakeEmailSender();
         var useCase = new SendBudgetAwaitingApproval(sender, CreateDecisionLinks());
@@ -58,6 +58,7 @@ public sealed class NotificationsTests
         await useCase.SendBudgetAwaitingApprovalAsync(
             "Pedro",
             "pedro@example.com",
+            "52998224725",
             budget,
             CancellationToken.None);
 
@@ -73,6 +74,25 @@ public sealed class NotificationsTests
         Assert.Contains($"<code>POST https://oficina.example.test/api/v1/budgets/{budget.Id}/reject</code>", sender.Body);
         Assert.Contains("<code>Authorization: Bearer &lt;token&gt;</code>", sender.Body);
         Assert.DoesNotContain("href=", sender.Body);
+    }
+
+    [Fact]
+    public async Task SendBudgetAwaitingApproval_should_ask_a_cnpj_customer_to_contact_the_workshop()
+    {
+        var sender = new FakeEmailSender();
+        var useCase = new SendBudgetAwaitingApproval(sender, CreateDecisionLinks());
+        var budget = new BudgetResponse(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), DateTimeOffset.UtcNow, null, 0m, [], []);
+
+        await useCase.SendBudgetAwaitingApprovalAsync(
+            "Oficina Parceira",
+            "contato@parceira.example",
+            "11222333000181",
+            budget,
+            CancellationToken.None);
+
+        Assert.Contains("entre em contato com a oficina", sender.Body);
+        Assert.Contains(budget.Id.ToString(), sender.Body);
+        Assert.DoesNotContain("/auth/cpf", sender.Body);
     }
 
     [Fact]
@@ -93,6 +113,7 @@ public sealed class NotificationsTests
         await useCase.SendBudgetAwaitingApprovalAsync(
             "Pedro",
             "pedro@example.com",
+            "52998224725",
             budget,
             CancellationToken.None);
 
@@ -145,7 +166,7 @@ public sealed class NotificationsTests
         var notifications = CreateNotificationEmailSender(sender);
         var budget = new BudgetResponse(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), DateTimeOffset.UtcNow, null, 0m, [], []);
 
-        await notifications.SendBudgetAwaitingApprovalAsync("Pedro", "pedro@example.com", budget, CancellationToken.None);
+        await notifications.SendBudgetAwaitingApprovalAsync("Pedro", "pedro@example.com", "52998224725", budget, CancellationToken.None);
 
         Assert.Equal("pedro@example.com", sender.Recipient);
         Assert.Equal("Pedro - Orçamento aguardando aprovação", sender.Subject);
@@ -208,7 +229,7 @@ public sealed class NotificationsTests
             [new BudgetPartResponse(Guid.NewGuid(), Guid.NewGuid(), "<script>peça</script>", 1, 10m)], []);
 
         await new SendBudgetAwaitingApproval(sender, CreateDecisionLinks()).SendBudgetAwaitingApprovalAsync(context.CustomerName,
-            context.CustomerEmail, budget, CancellationToken.None, context);
+            context.CustomerEmail, "52998224725", budget, CancellationToken.None, context);
 
         Assert.DoesNotContain("<script>", sender.Body);
         Assert.DoesNotContain("<b>marca</b>", sender.Body);

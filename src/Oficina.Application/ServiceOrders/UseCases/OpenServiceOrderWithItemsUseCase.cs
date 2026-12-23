@@ -1,4 +1,3 @@
-using Oficina.Application.Budgets;
 using Oficina.Application.Budgets.UseCases;
 using Oficina.Application.Common;
 using Oficina.Application.Customers;
@@ -69,8 +68,7 @@ public sealed class OpenServiceOrderWithItemsUseCase(
 
         var approvalPath = serviceOrder.RequestApprovalOnOpening();
 
-        BudgetResponse budget = null!;
-        await unitOfWork.ExecuteInTransactionAsync(async token =>
+        var budget = await unitOfWork.ExecuteInTransactionAsync(async token =>
         {
             if (isNewCustomer)
             {
@@ -92,7 +90,7 @@ public sealed class OpenServiceOrderWithItemsUseCase(
             }
 
             await RecordHistoryAsync(serviceOrder.Id, [ServiceOrderStatus.Created, .. approvalPath], token);
-            budget = await _openBudget.OpenFromServiceOrderAsync(serviceOrder.Id, token);
+            return await _openBudget.OpenFromServiceOrderAsync(serviceOrder.Id, token);
         }, cancellationToken);
         await _sendOpenedEmail.ExecuteAsync(serviceOrder, customer, vehicle, budget, cancellationToken);
 

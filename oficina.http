@@ -31,17 +31,18 @@ GET {{baseUrl}}/health
 X-Correlation-Id: {{correlationId}}
 # A resposta devolve X-Correlation-Id; use esse valor para filtrar os logs JSON.
 
-### Notifications - Send simple email
+### Issue technical JWT (no user or login)
+# @name issueToken
+POST {{baseUrl}}/api/v1/auth/token
+
+### Notifications - Send simple email (admin)
 POST {{baseUrl}}/api/v1/notifications/email
+Authorization: Bearer {{issueToken.response.body.$.accessToken}}
 Content-Type: application/json
 
 {
   "email": "cliente@example.com"
 }
-
-### Issue technical JWT (no user or login)
-# @name issueToken
-POST {{baseUrl}}/api/v1/auth/token
 
 ### Customers 1/5 - Create customer
 # @name createCustomer
@@ -406,11 +407,16 @@ Authorization: Bearer {{issueToken.response.body.$.accessToken}}
 POST {{baseUrl}}/api/v1/service-orders/{{openSingleServiceOrder.response.body.$.id}}/deliver
 Authorization: Bearer {{issueToken.response.body.$.accessToken}}
 
-### Service orders - Track the weighted order by document (public)
-GET {{baseUrl}}/api/v1/service-orders/{{openWeightedServiceOrder.response.body.$.id}}/track?document=52998224725
+### Service orders - Track the weighted order
+# Aceita o token do cliente dono da OS ou o de admin.
+GET {{baseUrl}}/api/v1/service-orders/{{openWeightedServiceOrder.response.body.$.id}}/track
+Authorization: Bearer {{issueToken.response.body.$.accessToken}}
 
-### Service orders - Track all orders for the customer (public)
+### Service orders - Track all orders for the customer
+# Com token de admin, o document e obrigatorio. Com token de cliente, ele e ignorado
+# e a resposta traz as OS do proprio cliente.
 GET {{baseUrl}}/api/v1/service-orders/track?document=52998224725
+Authorization: Bearer {{issueToken.response.body.$.accessToken}}
 
 ### Schedules - List schedules
 GET {{baseUrl}}/api/v1/schedules
@@ -514,8 +520,10 @@ Authorization: Bearer {{issueToken.response.body.$.accessToken}}
 
 ###############################################################################
 # Decisoes alternativas para uma OS em AwaitingApproval
-# Escolha apenas uma acao por OS. Os links de notificacao sao publicos e usam
-# budgetId; os endpoints da OS exigem o token tecnico.
+# Escolha apenas uma acao por OS. A decisao do orcamento aceita o token do
+# cliente dono do orcamento ou o de admin; os endpoints da OS exigem o de admin.
+# O token do cliente vem de POST /auth/cpf, na Lambda atras do API Gateway; no
+# Docker Compose essa rota nao existe (ver README, "Token de cliente no ambiente local").
 ###############################################################################
 
 ### Service orders - Approve the order opened with items
@@ -526,13 +534,15 @@ Authorization: Bearer {{issueToken.response.body.$.accessToken}}
 POST {{baseUrl}}/api/v1/service-orders/{{openServiceOrderWithItemsNewCustomer.response.body.$.id}}/cancel
 Authorization: Bearer {{issueToken.response.body.$.accessToken}}
 
-### Notifications - Approve a budget via public link (alternative to POST /approve)
+### Budgets - Approve a budget (alternative to POST /service-orders/{id}/approve)
 # Use o ID do orcamento de uma OS que ainda esteja em AwaitingApproval.
-GET {{baseUrl}}/api/v1/notifications/approveBudget?budgetId={{budgetId}}
+POST {{baseUrl}}/api/v1/budgets/{{budgetId}}/approve
+Authorization: Bearer {{issueToken.response.body.$.accessToken}}
 
-### Notifications - Reject a budget via public link (alternative to POST /cancel)
+### Budgets - Reject a budget (alternative to POST /service-orders/{id}/cancel)
 # Use o ID do orcamento de outra OS que ainda esteja em AwaitingApproval.
-GET {{baseUrl}}/api/v1/notifications/rejectBudget?budgetId={{budgetId}}
+POST {{baseUrl}}/api/v1/budgets/{{budgetId}}/reject
+Authorization: Bearer {{issueToken.response.body.$.accessToken}}
 
 ###############################################################################
 # Conferencia de e-mails no Mailpit (http://localhost:8025)
@@ -540,7 +550,7 @@ GET {{baseUrl}}/api/v1/notifications/rejectBudget?budgetId={{budgetId}}
 # Cada OS do fluxo Created -> Delivered produz sete notificacoes de status.
 # Uma OS cancelada apos AwaitingApproval produz cinco. Cada retorno para
 # aprovacao seguido de nova aprovacao acrescenta duas notificacoes.
-# Os links do orcamento usam App__PublicBaseUrl (http://localhost:8080 no Docker).
+# As instrucoes do orcamento usam App__PublicBaseUrl (http://localhost:8080 no Docker).
 #
 # Limpeza opcional
 #

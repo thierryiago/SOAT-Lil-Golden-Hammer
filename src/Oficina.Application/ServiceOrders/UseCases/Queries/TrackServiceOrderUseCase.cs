@@ -9,7 +9,7 @@ public sealed class TrackServiceOrderUseCase(
     private readonly IServiceOrderRepository _serviceOrderRepository = serviceOrders;
     private readonly IServiceOrderHistoryRepository _historyRepository = history;
 
-    public async Task<ServiceOrderTrackingResponse?> ExecuteAsync(
+    public async Task<ServiceOrderTracking?> ExecuteAsync(
         Guid serviceOrderId,
         CancellationToken cancellationToken)
     {
@@ -25,11 +25,11 @@ public sealed class TrackServiceOrderUseCase(
             .Select(entry => new ServiceOrderTrackingHistoryItem(entry.StatusName, entry.CreatedDate))
             .ToList();
 
-        return new ServiceOrderTrackingResponse(
+        return new ServiceOrderTracking(order.CustomerId, new ServiceOrderTrackingResponse(
             order.Id,
             order.Status?.ToString(),
             order.Description,
             order.CreatedAt,
-            timeline);
+            timeline));
     }
 }

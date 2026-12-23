@@ -76,7 +76,7 @@ public sealed class SendServiceOrderOpenedAwaitingApproval(
 
         body.AppendLine("</ul>")
             .AppendLine($"<p><strong>Valor total:</strong> {FormatMoney(budget.TotalValue)}</p>")
-            .AppendLine(decisionLinks.InstructionsHtml(budget.Id))
+            .AppendLine(decisionLinks.InstructionsHtml(budget.Id, email.CustomerDocument))
             .Append("</body></html>");
 
         return body.ToString();

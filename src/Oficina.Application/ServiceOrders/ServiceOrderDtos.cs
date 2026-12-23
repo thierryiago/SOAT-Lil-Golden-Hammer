@@ -73,6 +73,8 @@ public sealed record ServiceOrderTrackingResponse(
     DateTimeOffset CreatedAt,
     IReadOnlyCollection<ServiceOrderTrackingHistoryItem> History);
 
+public sealed record ServiceOrderTracking(Guid CustomerId, ServiceOrderTrackingResponse Response);
+
 public sealed record ServiceOrderTrackingHistoryItem(string? Status, DateTime OccurredAt);
 
 public sealed record ServiceOrderTrackingSummaryResponse(

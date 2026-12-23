@@ -110,9 +110,10 @@ public sealed class ServiceOrderQueryUseCasesTests
         var result = await useCase.ExecuteAsync(order.Id, cancellation.Token);
 
         Assert.NotNull(result);
-        Assert.Equal(order.Id, result.Id);
-        Assert.Equal(newer.StatusName, result.History.First().Status);
-        Assert.Equal(older.StatusName, result.History.Last().Status);
+        Assert.Equal(order.CustomerId, result.CustomerId);
+        Assert.Equal(order.Id, result.Response.Id);
+        Assert.Equal(newer.StatusName, result.Response.History.First().Status);
+        Assert.Equal(older.StatusName, result.Response.History.Last().Status);
         Assert.Equal(cancellation.Token, orders.GetByIdCancellationToken);
         Assert.Equal(cancellation.Token, history.FindCancellationToken);
     }

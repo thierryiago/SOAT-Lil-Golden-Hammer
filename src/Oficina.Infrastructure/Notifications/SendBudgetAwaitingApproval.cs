@@ -14,16 +14,17 @@ public sealed class SendBudgetAwaitingApproval(
     public Task SendBudgetAwaitingApprovalAsync(
         string customerName,
         string customerEmail,
+        string customerDocument,
         BudgetResponse budget,
         CancellationToken cancellationToken, ServiceOrderStatusEmail? context = null)
     {
         var subject = $"{customerName} - Orçamento aguardando aprovação";
-        var body = BuildBudgetBody(budget, context);
+        var body = BuildBudgetBody(customerDocument, budget, context);
 
         return _emailSender.SendAsync(customerEmail, subject, body, isHtml: true, cancellationToken);
     }
 
-    private string BuildBudgetBody(BudgetResponse budget, ServiceOrderStatusEmail? context)
+    private string BuildBudgetBody(string customerDocument, BudgetResponse budget, ServiceOrderStatusEmail? context)
     {
         var body = new StringBuilder()
             .AppendLine("<html><body>")
@@ -68,7 +69,7 @@ public sealed class SendBudgetAwaitingApproval(
 
         body.AppendLine("</ul>")
             .AppendLine($"<p><strong>Valor total:</strong> {FormatMoney(budget.TotalValue)}</p>")
-            .AppendLine(decisionLinks.InstructionsHtml(budget.Id))
+            .AppendLine(decisionLinks.InstructionsHtml(budget.Id, customerDocument))
             .Append("</body></html>");
 
         return body.ToString();

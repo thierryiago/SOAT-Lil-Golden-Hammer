@@ -1684,7 +1684,7 @@
                 "service-orders"
               ]
             },
-            "description": "Reserva o estoque, abre o orcamento e envia o e-mail com os links de decisao.",
+            "description": "Reserva o estoque, abre o orcamento e envia o e-mail com as instrucoes de decisao.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"serviceOrderId\": \"{{serviceOrderId}}\",\n  \"workshopServiceIds\": [\n    \"{{workshopServiceId}}\"\n  ],\n  \"parts\": [\n    {\n      \"partId\": \"{{partId}}\",\n      \"quantity\": 1\n    }\n  ]\n}",
@@ -1916,8 +1916,8 @@
       ]
     },
     {
-      "name": "09 Abertura completa e aprovacao por link",
-      "description": "APIs da Fase 2. A abertura cria ou reaproveita cliente e veiculo, reserva o estoque, abre o orcamento e envia um unico e-mail. Depois, o cliente decide pelo link, sem token.",
+      "name": "09 Abertura completa e decisao do orcamento",
+      "description": "APIs da Fase 2. A abertura cria ou reaproveita cliente e veiculo, reserva o estoque, abre o orcamento e envia um unico e-mail. Depois, o orcamento e decidido com POST /budgets/{id}/approve ou /reject, que aceitam o token do cliente dono do orcamento ou o de admin. Aqui as requisicoes usam o token de admin da collection; o token do cliente vem de POST /auth/cpf, na Lambda atras do API Gateway.",
       "item": [
         {
           "name": "Abrir OS completa",
@@ -2002,7 +2002,7 @@
           "response": []
         },
         {
-          "name": "Rastrear OS (publico)",
+          "name": "Rastrear OS",
           "event": [
             {
               "listen": "test",
@@ -2019,7 +2019,7 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/service-orders/{{serviceOrderId}}/track?document={{customerDocument}}",
+              "raw": "{{baseUrl}}/api/v1/service-orders/{{serviceOrderId}}/track",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -2029,23 +2029,14 @@
                 "service-orders",
                 "{{serviceOrderId}}",
                 "track"
-              ],
-              "query": [
-                {
-                  "key": "document",
-                  "value": "{{customerDocument}}"
-                }
               ]
             },
-            "description": "Consulta publica, validada pelo documento do cliente.",
-            "auth": {
-              "type": "noauth"
-            }
+            "description": "Cliente dono da OS ou admin."
           },
           "response": []
         },
         {
-          "name": "Rastrear OS por documento (publico)",
+          "name": "Rastrear OS por documento",
           "event": [
             {
               "listen": "test",
@@ -2079,10 +2070,7 @@
                 }
               ]
             },
-            "description": "",
-            "auth": {
-              "type": "noauth"
-            }
+            "description": "Com token de admin, o document e obrigatorio. Com token de cliente, ele e ignorado e a resposta traz as OS do proprio cliente."
           },
           "response": []
         },
@@ -2194,7 +2182,7 @@
           "response": []
         },
         {
-          "name": "Aprovar orcamento pelo link",
+          "name": "Aprovar orcamento",
           "event": [
             {
               "listen": "test",
@@ -2207,30 +2195,22 @@
             }
           ],
           "request": {
-            "method": "GET",
+            "method": "POST",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/notifications/approveBudget?budgetId={{budgetId}}",
+              "raw": "{{baseUrl}}/api/v1/budgets/{{budgetId}}/approve",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
                 "v1",
-                "notifications",
-                "approveBudget"
-              ],
-              "query": [
-                {
-                  "key": "budgetId",
-                  "value": "{{budgetId}}"
-                }
+                "budgets",
+                "{{budgetId}}",
+                "approve"
               ]
             },
-            "description": "Mesmo link enviado no e-mail. Aprova o orcamento e coloca a OS em execucao.",
-            "auth": {
-              "type": "noauth"
-            }
+            "description": "Cliente dono do orcamento ou admin. Aprova o orcamento e coloca a OS em execucao."
           },
           "response": []
         },
@@ -2268,7 +2248,7 @@
           "response": []
         },
         {
-          "name": "Abrir OS para recusa pelo link",
+          "name": "Abrir OS para recusa do orcamento",
           "event": [
             {
               "listen": "test",
@@ -2304,7 +2284,7 @@
             "description": "",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"customer\": {\n    \"document\": \"{{customerDocument}}\",\n    \"name\": \"Maria da Silva\",\n    \"email\": \"maria.{{runId}}@example.com\",\n    \"telephoneNumber\": \"+5511999990001\"\n  },\n  \"vehicle\": {\n    \"plate\": \"{{plate}}\",\n    \"brand\": \"Honda\",\n    \"model\": \"Civic\",\n    \"year\": 2022,\n    \"category\": 1\n  },\n  \"description\": \"OS para demonstrar a recusa pelo link\",\n  \"workshopServiceIds\": [\n    \"{{workshopServiceId}}\",\n    \"{{secondWorkshopServiceId}}\"\n  ],\n  \"parts\": [\n    {\n      \"partId\": \"{{partId}}\",\n      \"quantity\": 1\n    }\n  ]\n}",
+              "raw": "{\n  \"customer\": {\n    \"document\": \"{{customerDocument}}\",\n    \"name\": \"Maria da Silva\",\n    \"email\": \"maria.{{runId}}@example.com\",\n    \"telephoneNumber\": \"+5511999990001\"\n  },\n  \"vehicle\": {\n    \"plate\": \"{{plate}}\",\n    \"brand\": \"Honda\",\n    \"model\": \"Civic\",\n    \"year\": 2022,\n    \"category\": 1\n  },\n  \"description\": \"OS para demonstrar a recusa do orcamento\",\n  \"workshopServiceIds\": [\n    \"{{workshopServiceId}}\",\n    \"{{secondWorkshopServiceId}}\"\n  ],\n  \"parts\": [\n    {\n      \"partId\": \"{{partId}}\",\n      \"quantity\": 1\n    }\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -2357,7 +2337,7 @@
           "response": []
         },
         {
-          "name": "Recusar orcamento pelo link",
+          "name": "Recusar orcamento",
           "event": [
             {
               "listen": "test",
@@ -2370,30 +2350,22 @@
             }
           ],
           "request": {
-            "method": "GET",
+            "method": "POST",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/notifications/rejectBudget?budgetId={{budgetId}}",
+              "raw": "{{baseUrl}}/api/v1/budgets/{{budgetId}}/reject",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
                 "v1",
-                "notifications",
-                "rejectBudget"
-              ],
-              "query": [
-                {
-                  "key": "budgetId",
-                  "value": "{{budgetId}}"
-                }
+                "budgets",
+                "{{budgetId}}",
+                "reject"
               ]
             },
-            "description": "Recusa o orcamento, encerra a OS e devolve as pecas ao estoque.",
-            "auth": {
-              "type": "noauth"
-            }
+            "description": "Cliente dono do orcamento ou admin. Recusa o orcamento, encerra a OS e devolve as pecas ao estoque."
           },
           "response": []
         },
@@ -2884,10 +2856,7 @@
                 "email"
               ]
             },
-            "description": "",
-            "auth": {
-              "type": "noauth"
-            },
+            "description": "So admin.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"email\": \"cliente@example.com\"\n}",

@@ -108,8 +108,9 @@ public sealed class DatabaseConstraintsTests : IAsyncLifetime
         await new StockPartRepository(firstContext).UpdateAsync(first, CancellationToken.None);
         second.Release(2);
 
-        await Assert.ThrowsAsync<ConflictException>(() =>
+        var exception = await Assert.ThrowsAsync<ConflictException>(() =>
             new StockPartRepository(secondContext).UpdateAsync(second, CancellationToken.None));
+        Assert.IsType<DbUpdateConcurrencyException>(exception.InnerException);
         await using var verification = CreateContext();
         Assert.Equal(10, (await verification.StockParts.SingleAsync()).Quantity);
     }
@@ -126,6 +127,20 @@ public sealed class DatabaseConstraintsTests : IAsyncLifetime
         await using var context = new AppDbContext(options);
 
         await Assert.ThrowsAsync(expectedException, () => context.SaveChangesAsync());
+    }
+
+    [Fact]
+    public async Task Database_deadlock_conflict_should_keep_the_original_exception()
+    {
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseSqlite(_connection)
+            .AddInterceptors(new FailingSaveInterceptor("40P01"))
+            .Options;
+        await using var context = new AppDbContext(options);
+
+        var exception = await Assert.ThrowsAsync<ConflictException>(() => context.SaveChangesAsync());
+
+        Assert.IsType<InvalidOperationException>(exception.InnerException);
     }
 
     [Fact]

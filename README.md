@@ -69,10 +69,10 @@ Com o sistema da Fase 1 em uso, a oficina passou a ter mais demanda e planeja no
 APIs criadas ou alteradas na fase:
 
 - **Abertura de OS completa:** `POST /api/v1/service-orders/with-items`, com cliente, veículo, serviços e peças, devolvendo o identificador da OS.
-- **Consulta de status da OS:** `GET /api/v1/service-orders/{id}/track?document=...` (pública, pelo documento do cliente) e `GET /api/v1/service-orders/{id}`.
+- **Consulta de status da OS:** `GET /api/v1/service-orders/{id}/track`, `GET /api/v1/service-orders/track` e `GET /api/v1/service-orders/{id}`, com o token do cliente (só as próprias OS) ou de admin. Ver [Autenticação e autorização](#autenticação-e-autorização).
 - **Listagem priorizada:** `GET /api/v1/service-orders/status`, ordenada por `InExecution` > `AwaitingApproval` > `InDiagnosis` > `Received` e da OS mais antiga para a mais nova, sem as finalizadas e entregues (exclusão lógica, só na consulta).
-- **Atualização de status por e-mail:** o cliente recebe um e-mail a cada mudança de status. O e-mail de orçamento traz links para aprovar ou recusar (`GET /api/v1/notifications/approveBudget` e `rejectBudget`).
-- **Aprovação de orçamento por notificação externa:** o webhook autenticado para sistemas externos ainda está em aberto ([#108](https://github.com/thierryiago/SOAT-Fase-1-Lil-Golden-Hammer/issues/108)).
+- **Atualização de status por e-mail:** o cliente recebe um e-mail a cada mudança de status. O e-mail de orçamento explica como aprovar ou recusar: o cliente obtém o token com o CPF e envia `POST /api/v1/budgets/{id}/approve` ou `POST /api/v1/budgets/{id}/reject`. O cliente com CNPJ é orientado a falar com a oficina.
+- **Aprovação de orçamento por notificação externa:** o webhook autenticado para sistemas externos não foi implementado: a [#108](https://github.com/thierryiago/SOAT-Fase-1-Lil-Golden-Hammer/issues/108) foi fechada sem código. A decisão do orçamento é feita por `POST /api/v1/budgets/{id}/approve` e `/reject`.
 
 A infraestrutura de nuvem (VPC, EKS, RDS, IAM e S3) é **emulada pelo [LocalStack](https://www.localstack.cloud/)**: nenhum recurso da AWS real é usado. A justificativa está em [LocalStack: decisão e limitações](#localstack-decisão-e-limitações).
 
@@ -355,11 +355,11 @@ Crie o `.env` a partir do exemplo e ajuste os valores:
 cp .env.example .env
 ```
 
-O mesmo `.env` é usado pelo Docker Compose (interpolação do `docker-compose.yml`) e pelo `dotnet run` (a API carrega o `.env` da raiz). Ajuste `App__PublicBaseUrl` para a origem pública usada em cada execução: `http://localhost:8080` no Compose ou `https://localhost:5001` no perfil local do `dotnet run`. A URL deve conter apenas esquema HTTP(S), host e porta opcional; a API valida esse valor ao iniciar.
+O mesmo `.env` é usado pelo Docker Compose (interpolação do `docker-compose.yml`) e pelo `dotnet run` (a API carrega o `.env` da raiz). Ajuste `App__PublicBaseUrl` para a origem pública usada em cada execução: `http://localhost:8080` no Compose ou `https://localhost:5001` no perfil local do `dotnet run`. A URL deve usar HTTP(S) e pode ter um caminho, como o stage do API Gateway (`https://<gateway>/prod`); a API valida esse valor ao iniciar. Fora do ambiente local, use a URL do API Gateway, que atende tanto a API quanto o `/auth/cpf` da Lambda.
 
 | Variável | Destino K8S-3 | Uso |
 |---|---|---|
-| `App__PublicBaseUrl` | ConfigMap | Origem pública dos links de decisão nos e-mails; obrigatória no startup |
+| `App__PublicBaseUrl` | ConfigMap | Origem pública citada no e-mail de orçamento (`/auth/cpf` e rotas de decisão); deve ser a URL do API Gateway; obrigatória no startup |
 | `ConnectionStrings__Database` | Secret | Connection string da API e do Job de migrations; no Compose é montada a partir de `POSTGRES_DB`, `POSTGRES_USER` e `POSTGRES_PASSWORD` |
 | `Jwt__SigningKey` | Secret | Chave de assinatura do JWT, com pelo menos 32 bytes |
 | `Smtp__Host`, `Smtp__Port`, `Smtp__From`, `Smtp__EnableSsl` | ConfigMap | Endereço, porta, remetente e TLS do SMTP; Mailpit no Compose |
@@ -561,35 +561,30 @@ Para ver o autoscaling, acompanhe `kubectl -n oficina get hpa oficina-api -w` e,
 
 ## 🔐 Autenticação e autorização
 
-A API usa autenticação JWT Bearer com token técnico único.
+A API usa JWT Bearer com dois perfis, definidos pela claim `role`:
 
-### Endpoints públicos
+- **Admin** (`role=admin`): token técnico emitido por `POST /api/v1/auth/token`. Hoje essa rota é anônima; a restrição da emissão está na AUTH-3 ([#171](https://github.com/thierryiago/SOAT-Fase-1-Lil-Golden-Hammer/issues/171)).
+- **Cliente** (`role=customer`, `sub` = ID do cliente): token emitido pela Lambda em `POST /auth/cpf`, atrás do API Gateway, a partir do CPF do cliente. O cliente só acessa os próprios dados: um recurso de outro cliente responde `403`.
 
-- `POST /api/v1/auth/token`
-- `GET /health` (compatibilidade; equivale a `/health/live`)
-- `GET /health/live`
-- `GET /health/ready`
-- `GET /api/v1/service-orders/{id}/track`
-- `GET /api/v1/service-orders/track`
-- `POST /api/v1/notifications/email`
-- `GET /api/v1/notifications/approveBudget`
-- `GET /api/v1/notifications/rejectBudget`
+### Matriz rota × perfil
 
-### Endpoints protegidos
+| Rota | Anônimo | Cliente | Admin |
+|---|---|---|---|
+| `POST /api/v1/auth/token` | sim | sim | sim |
+| `GET /health`, `GET /health/live`, `GET /health/ready` | sim | sim | sim |
+| `GET /` (redireciona para o Swagger) e `/swagger` | sim | sim | sim |
+| `GET /api/v1/customers/{id}` | 401 | só o próprio cadastro | sim |
+| `GET /api/v1/service-orders/{id}` | 401 | só as próprias OS | sim |
+| `GET /api/v1/service-orders/{id}/track` | 401 | só as próprias OS | sim |
+| `GET /api/v1/service-orders/track` | 401 | as próprias OS, pelo token; o `document` é ignorado | sim, com `?document=` obrigatório |
+| `POST /api/v1/budgets/{id}/approve` e `POST /api/v1/budgets/{id}/reject` | 401 | só os próprios orçamentos | sim |
+| Demais rotas de clientes, veículos, peças, estoque, mecânicos, serviços, ordens de serviço, orçamentos, histórico, agendamentos e métricas, e `POST /api/v1/notifications/email` | 401 | 403 | sim |
 
-A maior parte da API exige JWT, incluindo:
+No Swagger, toda operação protegida tem o cadeado do Bearer, e a descrição começa pelo perfil exigido. Um teste de contrato falha se surgir rota anônima fora desta matriz.
 
-- clientes;
-- veículos;
-- peças;
-- estoque;
-- mecânicos;
-- serviços;
-- ordens de serviço;
-- métricas;
-- histórico.
+### Token de cliente no ambiente local
 
-> Observação: `BudgetsController` exige `[Authorize]` desde a ARCH-25. `NotificationsController` continua sem `[Authorize]` por decisão: é usado no fluxo do cliente, que não tem credencial administrativa.
+O `/auth/cpf` vem da Lambda e do API Gateway (LAMBDA-3, LAMBDA-4 e INFRA-4) e não existe no Docker Compose: chamado na API, responde `404`. Até lá, para testar o fluxo do cliente localmente, gere um JWT HS256 assinado com o `Jwt__SigningKey` do `.env`, com `iss=Oficina.Api`, `aud=Oficina.Administration`, `role=customer` e `sub` igual ao ID do cliente.
 
 ---
 
@@ -655,8 +650,8 @@ As respostas dos endpoints de ordens de serviço apresentam `status` pelo nome d
 - `GET /api/v1/service-orders`
 - `GET /api/v1/service-orders/status` — lista autenticada por prioridade: `InExecution` > `AwaitingApproval` > `InDiagnosis` > `Received`. Dentro de cada status, retorna as OS mais antigas por `CreatedAt`, com desempate por `Id`. Exclui `Created`, `Rejected`, `Finalized`, `Delivered` e status nulo apenas desta consulta, preservando registros e históricos. Retorna `200` com uma lista (vazia quando não houver OS elegíveis) ou `401` sem autenticação. A listagem geral continua disponível sem esse filtro.
 - `GET /api/v1/service-orders/{id}`
-- `GET /api/v1/service-orders/{id}/track?document=...` — consulta pública do status, validada pelo documento do cliente.
-- `GET /api/v1/service-orders/track?document=...` — lista pública das OS do cliente.
+- `GET /api/v1/service-orders/{id}/track` — status e histórico da OS, para o cliente dono ou o admin.
+- `GET /api/v1/service-orders/track` — OS do cliente: o cliente vê as próprias, pelo token; o admin informa `?document=`.
 - `POST /api/v1/service-orders`
 - `POST /api/v1/service-orders/with-items` — abre a OS com cliente, veículo, serviços e peças. Retorna `201` com o ID da OS e o header `Location`, com a OS em `AwaitingApproval`.
 - `PUT /api/v1/service-orders`
@@ -674,6 +669,8 @@ As respostas dos endpoints de ordens de serviço apresentam `status` pelo nome d
 
 - `GET /api/v1/budgets`
 - `GET /api/v1/budgets/{id}`
+- `POST /api/v1/budgets/{id}/approve` — aprova o orçamento e põe a OS em execução. Cliente dono ou admin.
+- `POST /api/v1/budgets/{id}/reject` — recusa o orçamento e a OS. Cliente dono ou admin.
 
 ### Métricas
 
@@ -686,9 +683,7 @@ As respostas dos endpoints de ordens de serviço apresentam `status` pelo nome d
 
 ### Notificações
 
-- `POST /api/v1/notifications/email`
-- `GET /api/v1/notifications/approveBudget?budgetId=...` — link do e-mail para aprovar o orçamento.
-- `GET /api/v1/notifications/rejectBudget?budgetId=...` — link do e-mail para recusar o orçamento.
+- `POST /api/v1/notifications/email` — só admin.
 
 ---
 
@@ -1031,6 +1026,7 @@ O projeto usa Mailpit como servidor SMTP local para evitar envio real de e-mails
 
 ```http
 POST /api/v1/notifications/email
+Authorization: Bearer <token de admin>
 Content-Type: application/json
 
 {
@@ -1044,13 +1040,13 @@ Depois disso, abra o Mailpit e confirme a mensagem capturada.
 
 A abertura da OS e cada mudança efetiva de status enviam um e-mail em português ao cliente, com identificação da OS, veículo, acontecimento e status atual. Atualizações sem mudança de status não enviam mensagem.
 
-Em **Aguardando aprovação**, o próprio e-mail de orçamento contém a atualização e os links de decisão. Em **Finalizada**, a mensagem de veículo pronto informa a conclusão. Não há e-mail adicional nesses eventos. Alterações de composição durante a execução geram uma nova versão de orçamento e uma nova mensagem solicitando aprovação.
+Em **Aguardando aprovação**, o próprio e-mail de orçamento contém a atualização e as instruções para aprovar ou recusar. Em **Finalizada**, a mensagem de veículo pronto informa a conclusão. Não há e-mail adicional nesses eventos. Alterações de composição durante a execução geram uma nova versão de orçamento e uma nova mensagem solicitando aprovação.
 
 Falhas na preparação ou no SMTP são registradas em log, sem desfazer a operação nem retornar erro HTTP por causa do e-mail. O envio ocorre após a persistência e não possui fila ou tentativas automáticas.
 
 Para verificar localmente, use `docker compose up --build -d` e execute o fluxo de OS em `oficina.http` com um cliente fictício. No Mailpit (`http://localhost:8025`), filtre pelo destinatário: o caminho Criada → Recebida → Em diagnóstico → Aguardando aprovação → Em execução → Finalizada → Entregue deve produzir **sete mensagens**. O caminho que termina em Rejeitada produz **cinco**. Cada retorno para aprovação e nova aprovação acrescenta duas mensagens. Confira os textos, a identificação da OS e a presença de apenas um orçamento por entrada em Aguardando aprovação.
 
-Os links de decisão usam `App__PublicBaseUrl`. Para o Docker Compose local, mantenha `http://localhost:8080` no `.env`; para outra origem pública, ajuste a variável antes de iniciar a API.
+As instruções de decisão usam `App__PublicBaseUrl`. Para o Docker Compose local, mantenha `http://localhost:8080` no `.env`; fora dele, use a URL do API Gateway. O e-mail não tem links: aprovar ou recusar exige o token do cliente no header `Authorization`, que um link não envia, e o projeto não tem interface web. O cliente com CNPJ recebe a orientação de falar com a oficina, porque a Lambda aceita só CPF.
 
 ---
 

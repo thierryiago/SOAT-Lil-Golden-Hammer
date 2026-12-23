@@ -89,40 +89,33 @@ public sealed class ServiceOrdersController : ControllerBase
     [ProducesResponseType(typeof(ServiceOrderDetailResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> GetById(Guid id, CancellationToken cancellationToken)
-    {
-        var serviceOrder = await _getServiceOrderById.ExecuteAsync(id, cancellationToken);
-        if (serviceOrder is null)
-        {
-            return NotFound();
-        }
-
-        var ownership = await _authorization.AuthorizeAsync(User, serviceOrder.CustomerId, AuthorizationPolicies.CustomerOwnership);
-        return ownership.Succeeded ? Ok(serviceOrder) : Forbid();
-    }
+    public async Task<IActionResult> GetById(Guid id, CancellationToken cancellationToken) =>
+        await this.ForOwnerAsync(
+            _authorization,
+            await _getServiceOrderById.ExecuteAsync(id, cancellationToken),
+            serviceOrder => serviceOrder.CustomerId,
+            serviceOrder => Ok(serviceOrder));
 
     [HttpGet("{id:guid}/track", Name = "TrackServiceOrder")]
     [ProducesResponseType(typeof(ServiceOrderTrackingResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> Track(Guid id, CancellationToken cancellationToken)
-    {
-        var serviceOrder = await _getServiceOrderById.ExecuteAsync(id, cancellationToken);
-        if (serviceOrder is null)
-        {
-            return NotFound();
-        }
+    public async Task<IActionResult> Track(Guid id, CancellationToken cancellationToken) =>
+        await this.ForOwnerAsync(
+            _authorization,
+            await _trackServiceOrder.ExecuteAsync(id, cancellationToken),
+            tracking => tracking.CustomerId,
+            tracking => Ok(tracking.Response));
 
-        var ownership = await _authorization.AuthorizeAsync(User, serviceOrder.CustomerId, AuthorizationPolicies.CustomerOwnership);
-        if (!ownership.Succeeded)
-        {
-            return Forbid();
-        }
-
-        var result = await _trackServiceOrder.ExecuteAsync(id, cancellationToken);
-        return result is null ? NotFound() : Ok(result);
-    }
-
+    /// <summary>
+    /// Lista as OS de um cliente, com o status de cada uma.
+    /// </summary>
+    /// <remarks>
+    /// Com token de cliente, devolve as OS do próprio cliente, identificado pelo token; o parâmetro document é ignorado.
+    /// Com token de admin, o parâmetro document é obrigatório e indica o CPF ou CNPJ do cliente.
+    /// </remarks>
+    /// <param name="document">CPF ou CNPJ do cliente. Obrigatório só para o admin.</param>
+    /// <param name="cancellationToken">Token de cancelamento da requisição.</param>
     [HttpGet("track", Name = "TrackServiceOrdersByDocument")]
     [ProducesResponseType(typeof(IReadOnlyCollection<ServiceOrderTrackingSummaryResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -207,6 +200,7 @@ public sealed class ServiceOrdersController : ControllerBase
     [Authorize(Policy = AuthorizationPolicies.Admin)]
     [ProducesResponseType(typeof(ServiceOrderDetailResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Finalize(Guid id, CancellationToken cancellationToken)
     {
         var service = await _finalizeServiceOrder.ExecuteAsync(id, cancellationToken);
@@ -217,6 +211,7 @@ public sealed class ServiceOrdersController : ControllerBase
     [Authorize(Policy = AuthorizationPolicies.Admin)]
     [ProducesResponseType(typeof(ServiceOrderDetailResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Deliver(Guid id, CancellationToken cancellationToken)
     {
         var service = await _deliverServiceOrder.ExecuteAsync(id, cancellationToken);

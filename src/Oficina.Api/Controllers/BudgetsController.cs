@@ -72,20 +72,10 @@ public sealed class BudgetsController : ControllerBase
     public Task<IActionResult> Reject(Guid id, CancellationToken cancellationToken) =>
         DecideAsync(id, approved: false, cancellationToken);
 
-    private async Task<IActionResult> DecideAsync(Guid id, bool approved, CancellationToken cancellationToken)
-    {
-        var budget = await _getBudgetById.GetByIdAsync(id, cancellationToken);
-        if (budget is null)
-        {
-            return NotFound();
-        }
-
-        var ownership = await _authorization.AuthorizeAsync(User, budget.CustomerId, AuthorizationPolicies.CustomerOwnership);
-        if (!ownership.Succeeded)
-        {
-            return Forbid();
-        }
-
-        return Ok(await _decideBudget.ExecuteAsync(id, approved, cancellationToken));
-    }
+    private async Task<IActionResult> DecideAsync(Guid id, bool approved, CancellationToken cancellationToken) =>
+        await this.ForOwnerAsync(
+            _authorization,
+            await _getBudgetById.GetByIdAsync(id, cancellationToken),
+            budget => budget.CustomerId,
+            async budget => Ok(await _decideBudget.ExecuteAsync(budget, approved, cancellationToken)));
 }

@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Oficina.Application.Budgets;
 using Oficina.Application.Budgets.UseCases;
+using Oficina.Application.Budgets.UseCases.Queries;
 using Oficina.Application.Common;
 using Oficina.Application.Notifications;
 using Oficina.Application.ServiceOrders;
@@ -136,12 +137,12 @@ public sealed class BudgetDecisionTransactionTests : IAsyncLifetime
             NullLogger<ServiceOrderStatusNotifier>.Instance);
         var unitOfWork = new UnitOfWork(context);
         var decideBudget = new DecideBudgetUseCase(
-            budgets,
             new ApproveServiceOrderUseCase(orders, history, setBudgetApproval, notifier, unitOfWork),
             new CancelServiceOrderUseCase(
                 orders, history, setBudgetApproval, new StockPartRepository(context), notifier, unitOfWork));
 
-        await decideBudget.ExecuteAsync(_budgetId, approved, CancellationToken.None);
+        var budget = await new GetBudgetByIdUseCase(budgets).GetByIdAsync(_budgetId, CancellationToken.None);
+        await decideBudget.ExecuteAsync(budget!, approved, CancellationToken.None);
         return sender;
     }
 
@@ -258,6 +259,7 @@ public sealed class BudgetDecisionTransactionTests : IAsyncLifetime
         public Task SendBudgetAwaitingApprovalAsync(
             string customerName,
             string customerEmail,
+            string customerDocument,
             BudgetResponse budget,
             CancellationToken cancellationToken,
             ServiceOrderStatusEmail? context = null) => throw new NotSupportedException();
