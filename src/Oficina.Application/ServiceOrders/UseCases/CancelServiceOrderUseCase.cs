@@ -68,8 +68,7 @@ public sealed class CancelServiceOrderUseCase(
 
         if (serviceOrder.Status != ServiceOrderStatus.AwaitingApproval)
         {
-            throw new InvalidOperationException(
-                $"Invalid service order for this action. Current status: {serviceOrder.Status?.ToString() ?? "None"}.");
+            throw new ServiceOrderNotAwaitingApprovalException(serviceOrder.Status?.ToString());
         }
 
         return serviceOrder;

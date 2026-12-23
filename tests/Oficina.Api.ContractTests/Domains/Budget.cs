@@ -372,7 +372,7 @@ public sealed class BudgetTests(OficinaApiFactory factory, ITestOutputHelper out
         var response = await _client.PostAsync($"/api/v1/budgets/{budgetId}/{decision}", content: null);
         Log($"Decide ({decision}) a budget whose order is not awaiting approval", response);
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         var budget = (await _client.GetFromJsonAsync<BudgetResponse>($"/api/v1/budgets/{budgetId}"))!;
         Assert.Null(budget.IsApproved);
     }

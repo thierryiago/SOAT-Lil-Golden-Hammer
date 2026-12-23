@@ -373,7 +373,7 @@ public sealed partial class ServiceOrderContractTests
         var context = await CreateOpenedOrderAsync();
         await AdvanceToInDiagnosisAsync(context);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        await Assert.ThrowsAsync<ServiceOrderNotAwaitingApprovalException>(() =>
             context.ApproveServiceOrder.ExecuteAsync(context.ServiceOrderId, CancellationToken.None));
     }
 
@@ -491,6 +491,30 @@ public sealed partial class ServiceOrderContractTests
         Assert.Equal(previousDecision ? "Budget is already approved." : "Budget is already rejected.", exception.Message);
         Assert.Equal(previousDecision, budget.IsApproved);
         Assert.Equal(ServiceOrderStatus.AwaitingApproval, order!.Status);
+    }
+
+    [Theory]
+    [InlineData(true, true, ServiceOrderStatus.InExecution)]
+    [InlineData(true, false, ServiceOrderStatus.InExecution)]
+    [InlineData(false, true, ServiceOrderStatus.Rejected)]
+    [InlineData(false, false, ServiceOrderStatus.Rejected)]
+    public async Task DecideBudget_should_report_a_conflict_when_another_decision_changed_the_order_first(
+        bool firstDecision, bool secondDecision, ServiceOrderStatus expectedStatus)
+    {
+        var context = await CreateOpenedOrderAsync();
+        await AdvanceToAwaitingApprovalAsync(context);
+        var budget = await context.Budgets.GetByServiceOrderIdAsync(context.ServiceOrderId, CancellationToken.None);
+        var staleBudget = await GetBudgetResponseAsync(context, budget!.Id);
+        await context.DecideBudget.ExecuteAsync(staleBudget, firstDecision, CancellationToken.None);
+
+        var exception = await Assert.ThrowsAsync<ConflictException>(() =>
+            context.DecideBudget.ExecuteAsync(staleBudget, secondDecision, CancellationToken.None));
+        var order = await context.Orders.GetByIdAsync(context.ServiceOrderId, CancellationToken.None);
+
+        Assert.Equal("The service order of this budget is no longer awaiting approval.", exception.Message);
+        Assert.IsType<ServiceOrderNotAwaitingApprovalException>(exception.InnerException);
+        Assert.Equal(expectedStatus, order!.Status);
+        Assert.Equal(firstDecision, budget.IsApproved);
     }
 
     [Fact]
@@ -686,7 +710,7 @@ public sealed partial class ServiceOrderContractTests
         var context = await CreateOpenedOrderAsync();
         await AdvanceToInDiagnosisAsync(context);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        await Assert.ThrowsAsync<ServiceOrderNotAwaitingApprovalException>(() =>
             context.CancelServiceOrder.ExecuteAsync(context.ServiceOrderId, CancellationToken.None));
     }
 

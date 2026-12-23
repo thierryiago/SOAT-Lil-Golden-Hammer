@@ -21,8 +21,15 @@ public sealed class DecideBudgetUseCase(
                     : "Budget is already rejected.");
         }
 
-        return approved
-            ? await approveServiceOrder.ExecuteAsync(budget.ServiceOrderId, cancellationToken)
-            : await cancelServiceOrder.ExecuteAsync(budget.ServiceOrderId, cancellationToken);
+        try
+        {
+            return approved
+                ? await approveServiceOrder.ExecuteAsync(budget.ServiceOrderId, cancellationToken)
+                : await cancelServiceOrder.ExecuteAsync(budget.ServiceOrderId, cancellationToken);
+        }
+        catch (ServiceOrderNotAwaitingApprovalException exception)
+        {
+            throw new ConflictException("The service order of this budget is no longer awaiting approval.", exception);
+        }
     }
 }
