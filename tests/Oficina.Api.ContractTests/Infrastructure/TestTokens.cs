@@ -1,5 +1,6 @@
 using Microsoft.IdentityModel.Tokens;
 using System.IdentityModel.Tokens.Jwt;
+using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text;
 
@@ -7,6 +8,13 @@ namespace Oficina.Api.ContractTests.Infrastructure;
 
 public static class TestTokens
 {
+    public static Task<HttpResponseMessage> RequestAdminTokenAsync(this HttpClient client) =>
+        client.PostAsJsonAsync("/api/v1/auth/token", new
+        {
+            clientId = OficinaApiFactory.AdminClientId,
+            clientSecret = OficinaApiFactory.AdminClientSecret
+        });
+
     public static string Admin(int validFromOffsetSeconds = -60) =>
         Create(
             [

@@ -658,7 +658,7 @@ A resposta de erro usa `application/problem+json`, inclui título, status, mensa
 O teste de contrato percorre o caminho feliz nesta ordem:
 
 ```text
-1. POST /api/v1/auth/token
+1. POST /api/v1/auth/token                     (clientId e clientSecret do cliente técnico)
 2. POST /api/v1/customers
 3. POST /api/v1/vehicles
 4. POST /api/v1/mechanics

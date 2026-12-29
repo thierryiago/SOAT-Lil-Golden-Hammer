@@ -131,10 +131,11 @@ O `EXTERNAL-IP` fica `<pending>` e os IPs dos nós não são alcançáveis do ho
 
 ### 7.1 De dentro do cluster (Service de verdade)
 
-Abra um shell num pod descartável no namespace `oficina`:
+Pegue o segredo do cliente técnico e abra um shell num pod descartável no namespace `oficina`:
 
 ```powershell
-kubectl -n oficina run curl --rm -it --restart=Never --image=curlimages/curl:8.11.1 -- sh
+$secret = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String((kubectl -n oficina get secret oficina-secrets -o "jsonpath={.data.AdminClient__ClientSecret}")))
+kubectl -n oficina run curl --rm -it --restart=Never --image=curlimages/curl:8.11.1 --env="ADMIN_CLIENT_SECRET=$secret" -- sh
 ```
 
 Dentro do pod (shell `sh`):
@@ -150,8 +151,9 @@ curl -s -w ' -> %{http_code}\n' $API/health/ready
 # Endpoint protegido sem token
 curl -s -o /dev/null -w 'sem token -> %{http_code}\n' "$API/api/v1/customers?page=1&pageSize=5"
 
-# Token técnico (endpoint anônimo)
-TOKEN=$(curl -s -X POST $API/api/v1/auth/token | sed -E 's/.*"accessToken":"([^"]+)".*/\1/')
+# Token técnico (credencial do cliente técnico)
+TOKEN=$(curl -s -X POST $API/api/v1/auth/token -H 'Content-Type: application/json' \
+  -d "{\"clientId\":\"oficina-admin\",\"clientSecret\":\"$ADMIN_CLIENT_SECRET\"}" | sed -E 's/.*"accessToken":"([^"]+)".*/\1/')
 echo "token com ${#TOKEN} caracteres"
 
 # Cadastro e consulta de cliente
@@ -202,7 +204,9 @@ $api = "http://localhost:8080"
 curl.exe -s -w " -> %{http_code}`n" "$api/health/ready"
 curl.exe -s -o NUL -w "sem token -> %{http_code}`n" "$api/api/v1/customers?page=1&pageSize=5"
 
-$token = (Invoke-RestMethod -Method Post "$api/api/v1/auth/token").accessToken
+$secret = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String((kubectl -n oficina get secret oficina-secrets -o "jsonpath={.data.AdminClient__ClientSecret}")))
+$credential = @{ clientId = "oficina-admin"; clientSecret = $secret } | ConvertTo-Json
+$token = (Invoke-RestMethod -Method Post "$api/api/v1/auth/token" -ContentType "application/json" -Body $credential).accessToken
 $headers = @{ Authorization = "Bearer $token" }
 
 $body = @{ name = "Joao Souza"; email = "joao.k8s@example.com"; telephoneNumber = "+5511999990002"; document = "111.444.777-35" } | ConvertTo-Json

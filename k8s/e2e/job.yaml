@@ -39,6 +39,13 @@ spec:
               value: ""
             - name: RUN_URL
               value: ""
+            - name: ADMIN_CLIENT_ID
+              value: "oficina-admin"
+            - name: ADMIN_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: oficina-secrets
+                  key: AdminClient__ClientSecret
           volumeMounts:
             - name: scripts
               mountPath: /scripts

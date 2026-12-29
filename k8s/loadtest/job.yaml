@@ -41,6 +41,13 @@ spec:
               value: "15s"
             - name: RAMP_DOWN
               value: "5s"
+            - name: ADMIN_CLIENT_ID
+              value: "oficina-admin"
+            - name: ADMIN_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: oficina-secrets
+                  key: AdminClient__ClientSecret
           volumeMounts:
             - name: scripts
               mountPath: /scripts

@@ -30,6 +30,9 @@ public sealed class OficinaApiFactory : WebApplicationFactory<Program>
     public const string JwtAudience = "Oficina.Administration.Tests";
     public const string JwtSigningKey = "contract-tests-only-signing-key-at-least-32-bytes";
 
+    public const string AdminClientId = "contract-tests-admin-client";
+    public const string AdminClientSecret = "contract-tests-only-admin-client-secret-32-bytes";
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
@@ -41,6 +44,8 @@ public sealed class OficinaApiFactory : WebApplicationFactory<Program>
                 ["Jwt:Audience"] = JwtAudience,
                 ["Jwt:SigningKey"] = JwtSigningKey,
                 ["Jwt:ExpirationMinutes"] = "15",
+                ["AdminClient:ClientId"] = AdminClientId,
+                ["AdminClient:ClientSecret"] = AdminClientSecret,
                 ["App:PublicBaseUrl"] = _publicBaseUrl
             }));
         // O nome do banco precisa ser calculado uma unica vez fora do lambda: AddDbContext

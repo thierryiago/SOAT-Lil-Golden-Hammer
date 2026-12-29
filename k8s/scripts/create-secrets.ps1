@@ -9,6 +9,7 @@
 #
 #   ConnectionStrings__Database   variável de ambiente ou terraform -chdir=infra output -raw db_connection_string
 #   Jwt__SigningKey               variável Jwt__SigningKey (>= 32 bytes)
+#   AdminClient__ClientSecret     variável AdminClient__ClientSecret (>= 32 bytes)
 #   Webhooks__BudgetDecisionToken variável Webhooks__BudgetDecisionToken
 #   Smtp__Username/Smtp__Password variáveis opcionais (omitidas se ausentes)
 #   Telemetry__ApiKey             variável opcional ou chave já presente no Secret
@@ -73,9 +74,12 @@ $values["ConnectionStrings__Database"] = $conn
 
 # --- Chaves da aplicação ---
 $jwt = Resolve-Value "Jwt__SigningKey" $env:Jwt__SigningKey { New-RandomSecret 48 }
+$adminSecret = Resolve-Value "AdminClient__ClientSecret" $env:AdminClient__ClientSecret { New-RandomSecret 48 }
 $hook = Resolve-Value "Webhooks__BudgetDecisionToken" $env:Webhooks__BudgetDecisionToken { New-RandomSecret 32 }
 if ([Text.Encoding]::UTF8.GetByteCount($jwt) -lt 32) { throw "Jwt__SigningKey deve ter pelo menos 32 bytes." }
+if ([Text.Encoding]::UTF8.GetByteCount($adminSecret) -lt 32) { throw "AdminClient__ClientSecret deve ter pelo menos 32 bytes." }
 $values["Jwt__SigningKey"] = $jwt
+$values["AdminClient__ClientSecret"] = $adminSecret
 $values["Webhooks__BudgetDecisionToken"] = $hook
 
 # --- SMTP opcional (só com provedor real) ---

@@ -23,7 +23,7 @@
           "const expiresAt = pm.collectionVariables.get('accessTokenExpiresAt');",
           "const hasValidToken = pm.collectionVariables.get('accessToken') && expiresAt && new Date(expiresAt).getTime() > Date.now() + 60000;",
           "if (!hasValidToken) {",
-          "  pm.sendRequest({ url: pm.variables.get('baseUrl') + '/api/v1/auth/token', method: 'POST' }, (error, response) => {",
+          "  pm.sendRequest({ url: pm.variables.get('baseUrl') + '/api/v1/auth/token', method: 'POST', header: { 'Content-Type': 'application/json' }, body: { mode: 'raw', raw: JSON.stringify({ clientId: pm.variables.get('clientId'), clientSecret: pm.variables.get('clientSecret') }) } }, (error, response) => {",
           "    if (error) { throw error; }",
           "    if (response.code === 200) {",
           "      pm.collectionVariables.set('accessToken', response.json().accessToken);",
@@ -39,6 +39,16 @@
     {
       "key": "baseUrl",
       "value": "http://localhost:8080",
+      "type": "string"
+    },
+    {
+      "key": "clientId",
+      "value": "oficina-admin",
+      "type": "string"
+    },
+    {
+      "key": "clientSecret",
+      "value": "",
       "type": "string"
     },
     {
@@ -237,7 +247,16 @@
           ],
           "request": {
             "method": "POST",
-            "header": [],
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"clientId\": \"{{clientId}}\",\n  \"clientSecret\": \"{{clientSecret}}\"\n}"
+            },
             "url": {
               "raw": "{{baseUrl}}/api/v1/auth/token",
               "host": [
@@ -250,7 +269,7 @@
                 "token"
               ]
             },
-            "description": "Emite o token tecnico e salva em accessToken. As demais requests ja o usam pela autenticacao da collection.",
+            "description": "Emite o token tecnico com a credencial do cliente tecnico (preencha a variavel clientSecret) e salva em accessToken. As demais requests ja o usam pela autenticacao da collection.",
             "auth": {
               "type": "noauth"
             }

@@ -49,7 +49,7 @@ A API recebe a configuração por variáveis de ambiente (`envFrom`), de duas or
 | Origem | Conteúdo | Quem cria |
 |---|---|---|
 | ConfigMap `oficina-config-<hash>` | `ASPNETCORE_ENVIRONMENT`, `Smtp__Host/Port/From/EnableSsl`, `Jwt__Issuer/Audience`, `App__PublicBaseUrl` | Kustomize (`configMapGenerator` na base, com overrides no overlay) |
-| Secret `oficina-secrets` | `ConnectionStrings__Database`, `Jwt__SigningKey`, `Webhooks__BudgetDecisionToken` e, opcionalmente, `Smtp__Username`/`Smtp__Password` | `k8s/scripts/create-secrets.ps1` |
+| Secret `oficina-secrets` | `ConnectionStrings__Database`, `Jwt__SigningKey`, `AdminClient__ClientSecret`, `Webhooks__BudgetDecisionToken` e, opcionalmente, `Smtp__Username`/`Smtp__Password` | `k8s/scripts/create-secrets.ps1` |
 
 O nome do ConfigMap leva um hash do conteúdo: alterar um valor gera um novo ConfigMap e dispara rollout dos pods que o referenciam. A migration **não** roda na subida da API (não existe `Database__MigrateOnStartup`); ela é aplicada pelo Job de migrations.
 
@@ -62,6 +62,7 @@ Nenhum valor real é versionado: apenas [`base/secret.example.yaml`](base/secret
 ```powershell
 . .\infra\scripts\kubeconfig.ps1                    # cluster do LocalStack
 $env:Jwt__SigningKey = "<chave com pelo menos 32 bytes>"
+$env:AdminClient__ClientSecret = "<segredo com pelo menos 32 bytes>"
 $env:Webhooks__BudgetDecisionToken = "<token>"
 .\k8s\scripts\create-secrets.ps1                  # connection string vem do terraform output
 .\k8s\scripts\create-secrets.ps1 -DryRun          # só mostra as chaves, valores mascarados

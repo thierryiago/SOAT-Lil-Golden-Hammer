@@ -363,6 +363,8 @@ O mesmo `.env` é usado pelo Docker Compose (interpolação do `docker-compose.y
 | `App__PublicBaseUrl` | ConfigMap | Origem pública do link do e-mail de orçamento (página de decisão); deve ser a URL do API Gateway; obrigatória no startup |
 | `ConnectionStrings__Database` | Secret | Connection string da API e do Job de migrations; no Compose é montada a partir de `POSTGRES_DB`, `POSTGRES_USER` e `POSTGRES_PASSWORD` |
 | `Jwt__SigningKey` | Secret | Chave de assinatura do JWT, com pelo menos 32 bytes |
+| `AdminClient__ClientId` | `appsettings.json` | Identificador do cliente técnico que emite o token de admin; padrão `oficina-admin` |
+| `AdminClient__ClientSecret` | Secret | Segredo do cliente técnico, com pelo menos 32 bytes; obrigatório no startup. No CD vem do secret `ADMIN_CLIENT_SECRET` do GitHub ou é gerado |
 | `Smtp__Host`, `Smtp__Port`, `Smtp__From`, `Smtp__EnableSsl` | ConfigMap | Endereço, porta, remetente e TLS do SMTP; Mailpit no Compose |
 | `Smtp__Username`, `Smtp__Password` | Secret | Credenciais opcionais do SMTP; omitir quando o servidor não exige autenticação |
 | `Webhooks__BudgetDecisionToken` | Secret | Reservado para K8S-3; ainda não é consumido pelos endpoints de decisão |
@@ -407,10 +409,13 @@ Acesse o Swagger em:
 http://localhost:8080/swagger
 ```
 
-No Swagger, use o endpoint de geração de token:
+No Swagger, use o endpoint de geração de token com a credencial do cliente técnico (o `clientSecret` é o `AdminClient__ClientSecret` do `.env`):
 
 ```http
 POST /api/v1/auth/token
+Content-Type: application/json
+
+{ "clientId": "oficina-admin", "clientSecret": "<AdminClient__ClientSecret>" }
 ```
 
 Copie o token e o envie em todas as requisições protegidas:
@@ -564,14 +569,14 @@ Para ver o autoscaling, acompanhe `kubectl -n oficina get hpa oficina-api -w` e,
 
 A API usa JWT Bearer com dois perfis, definidos pela claim `role`:
 
-- **Admin** (`role=admin`): token técnico emitido por `POST /api/v1/auth/token`. Hoje essa rota é anônima; a restrição da emissão está na AUTH-3 ([#171](https://github.com/thierryiago/SOAT-Fase-1-Lil-Golden-Hammer/issues/171)).
+- **Admin** (`role=admin`): token técnico emitido por `POST /api/v1/auth/token` a quem envia a credencial do cliente técnico, `{ "clientId": "...", "clientSecret": "..." }`. Sem credencial válida, a resposta é `401`.
 - **Cliente** (`role=customer`, `sub` = ID do cliente): token emitido pela Lambda em `POST /auth/cpf`, atrás do API Gateway, a partir do CPF do cliente. O cliente só acessa os próprios dados: um recurso de outro cliente responde `403`.
 
 ### Matriz rota × perfil
 
 | Rota | Anônimo | Cliente | Admin |
 |---|---|---|---|
-| `POST /api/v1/auth/token` | sim | sim | sim |
+| `POST /api/v1/auth/token` (exige `clientId` e `clientSecret` no corpo; sem eles, 401) | sim | sim | sim |
 | `GET /health`, `GET /health/live`, `GET /health/ready` | sim | sim | sim |
 | `GET /` (redireciona para o Swagger) e `/swagger` | sim | sim | sim |
 | `GET /budget-decision/*` (página de decisão do orçamento, sem dados do cliente) | sim | sim | sim |

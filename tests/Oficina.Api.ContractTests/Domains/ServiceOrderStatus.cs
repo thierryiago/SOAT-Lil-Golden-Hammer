@@ -100,7 +100,7 @@ public sealed class ServiceOrderStatusTests
 
     private static async Task AuthenticateAsync(HttpClient client)
     {
-        var response = await client.PostAsync("/api/v1/auth/token", null);
+        var response = await client.RequestAdminTokenAsync();
         response.EnsureSuccessStatusCode();
         var token = await response.Content.ReadFromJsonAsync<AccessTokenResponse>();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token!.AccessToken);

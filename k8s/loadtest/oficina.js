@@ -1,8 +1,9 @@
 // Teste de carga da Oficina API (k6). Rampa, patamar e descida de usuários virtuais (VUs), com
 // uma mistura de listagens (a maioria) e algumas aberturas de OS com itens.
 //
-// Variáveis (-e CHAVE=valor): BASE_URL, TARGET_VUS, RAMP_UP, HOLD, RAMP_DOWN, WRITE_RATIO,
-// CUSTOMER_DOCUMENT e VEHICLE_PLATE (cliente e veículo existentes, os do seed-data.sql por padrão).
+// Variáveis (-e CHAVE=valor): BASE_URL, ADMIN_CLIENT_ID, ADMIN_CLIENT_SECRET, TARGET_VUS, RAMP_UP,
+// HOLD, RAMP_DOWN, WRITE_RATIO, CUSTOMER_DOCUMENT e VEHICLE_PLATE (cliente e veículo existentes, os do
+// seed-data.sql por padrão).
 import http from 'k6/http';
 import { check, sleep } from 'k6';
 
@@ -29,9 +30,10 @@ function authHeaders(token) {
   return { headers: { ...json, Authorization: `Bearer ${token}` } };
 }
 
-// Roda uma vez: token técnico (sem usuário/senha) e os dados usados nas aberturas de OS.
+// Roda uma vez: token técnico (credencial do cliente técnico) e os dados usados nas aberturas de OS.
 export function setup() {
-  const token = http.post(`${BASE_URL}/api/v1/auth/token`).json('accessToken');
+  const credentials = JSON.stringify({ clientId: __ENV.ADMIN_CLIENT_ID, clientSecret: __ENV.ADMIN_CLIENT_SECRET });
+  const token = http.post(`${BASE_URL}/api/v1/auth/token`, credentials, { headers: json }).json('accessToken');
   const opts = authHeaders(token);
   const suffix = `${Date.now()}`;
 

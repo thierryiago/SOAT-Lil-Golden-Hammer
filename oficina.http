@@ -2,6 +2,8 @@
 @correlationId = oficina-manual-request-1
 # Para as requests opcionais de orcamento, substitua pelo ID retornado em GET /budgets.
 @budgetId = 00000000-0000-0000-0000-000000000000
+# Lido do .env da raiz pela extensao REST Client; em outro cliente, cole o valor aqui sem commitar.
+@adminClientSecret = {{$dotenv AdminClient__ClientSecret}}
 
 # Oficina API - requests executaveis
 #
@@ -31,9 +33,15 @@ GET {{baseUrl}}/health
 X-Correlation-Id: {{correlationId}}
 # A resposta devolve X-Correlation-Id; use esse valor para filtrar os logs JSON.
 
-### Issue technical JWT (no user or login)
+### Issue technical JWT (admin client credentials)
 # @name issueToken
 POST {{baseUrl}}/api/v1/auth/token
+Content-Type: application/json
+
+{
+  "clientId": "oficina-admin",
+  "clientSecret": "{{adminClientSecret}}"
+}
 
 ### Notifications - Send simple email (admin)
 POST {{baseUrl}}/api/v1/notifications/email

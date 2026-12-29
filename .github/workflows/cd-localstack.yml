@@ -156,6 +156,7 @@ jobs:
         env:
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          AdminClient__ClientSecret: ${{ secrets.ADMIN_CLIENT_SECRET }}
         run: |
           $ErrorActionPreference = "Stop"
           ./k8s/scripts/create-secrets.ps1 -DbHost $env:LOCALSTACK_CLUSTER_IP

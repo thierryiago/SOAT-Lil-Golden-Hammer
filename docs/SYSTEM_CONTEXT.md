@@ -52,7 +52,7 @@ Ordem de bootstrap:
 ## 4. Autenticação (`src/Oficina.Api/Authentication/`)
 
 Dois perfis, pela claim `role` do JWT (não há cadastro de usuário/senha):
-- **Admin**: `POST /api/v1/auth/token` (`AuthController`, `[AllowAnonymous]`) → gera e devolve um `AccessTokenResponse` via `IAccessTokenGenerator` (`JwtAccessTokenGenerator`), com `role=admin`.
+- **Admin**: `POST /api/v1/auth/token` (`AuthController`, `[AllowAnonymous]`), com `{ clientId, clientSecret }` do cliente técnico no corpo (`AdminClientOptions`; sem credencial válida → 401) → gera e devolve um `AccessTokenResponse` via `IAccessTokenGenerator` (`JwtAccessTokenGenerator`), com `role=admin`.
 - **Cliente**: token com `role=customer` e `sub` = ID do cliente, emitido pela Lambda em `POST /auth/cpf` (atrás do API Gateway).
 - Policies em `AuthorizationPolicies`: `Admin`, `AdminOrCustomer` e `CustomerOwnership` (o cliente só acessa os próprios dados). Todos os endpoints, exceto a rota de token e os health checks, exigem Bearer JWT. A matriz rota × perfil está no README, seção "Autenticação e autorização".
 - `JwtOptions`: `Issuer`, `Audience`, `SigningKey` (HMAC simétrica), `ExpirationMinutes` (default 120). Validado por `JwtOptionsValidator`.
