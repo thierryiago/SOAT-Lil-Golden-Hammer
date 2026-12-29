@@ -470,6 +470,8 @@ dotnet ef database update \
 
 ## 🏗️ Provisionamento da infraestrutura com Terraform
 
+> **Fase 3:** a rede, o cluster e o banco passaram para repositórios próprios. Para subir o ambiente completo com eles, siga [Executar o ambiente completo com Terraform](docs/executar-ambiente-terraform.md). Os passos abaixo são os da Fase 2; não use os dois no mesmo LocalStack.
+
 Os scripts ficam em [`infra/`](infra/) e criam toda a infraestrutura no **LocalStack**, sem AWS real. O passo a passo completo, com troubleshooting, está em [`infra/README.md`](infra/README.md).
 
 | Arquivo | Recursos criados |
