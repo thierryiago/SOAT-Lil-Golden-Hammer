@@ -1,6 +1,7 @@
 using Oficina.Application.Metrics;
 using Oficina.Application.Budgets;
 using Oficina.Application.Budgets.UseCases;
+using Oficina.Application.Common;
 using Oficina.Application.Notifications;
 using Oficina.Application.ServiceOrderHistories;
 using Oficina.Application.Parts;
@@ -21,6 +22,7 @@ public sealed class UpdateServiceOrderUseCase(
     IServiceOrderHistoryRepository history,
     OpenBudgetFromServiceOrderUseCase openBudget,
     ServiceOrderStatusNotifier notifier,
+    IUnitOfWork unitOfWork,
     TimeProvider? timeProvider = null)
 {
     private readonly IServiceOrderRepository _serviceOrderRepository = serviceOrders;
@@ -51,51 +53,62 @@ public sealed class UpdateServiceOrderUseCase(
                     "The service order must have at least one workshop service for reapproval.");
             }
 
-            IReadOnlyCollection<ServiceOrderWorkshop>? workshopServices = null;
-            IReadOnlyCollection<ServiceOrderWorkshop> newWorkshopServices = Array.Empty<ServiceOrderWorkshop>();
-            if (request.WorkshopServiceIds is not null)
-            {
-                (workshopServices, newWorkshopServices) = await ResolveWorkshopServicesAsync(
-                    serviceOrder,
-                    request.WorkshopServiceIds,
-                    cancellationToken);
-            }
-
-            IReadOnlyCollection<ServiceOrderPart>? parts = null;
-            IReadOnlyCollection<ServiceOrderPart> newParts = Array.Empty<ServiceOrderPart>();
-            if (request.Parts is not null)
-            {
-                (parts, newParts) = await ResolvePartsAsync(serviceOrder, request.Parts, cancellationToken);
-            }
-
             var previousStatus = serviceOrder.Status;
-            serviceOrder.Update(
-                request.MechanicId,
-                request.Description,
-                request.CheckList,
-                parts,
-                workshopServices);
-
-            if (previousStatus == ServiceOrderStatus.InExecution && hasItemChanges)
-            {
-                serviceOrder.RequestReapproval(hasItemChanges, (timeProvider ?? TimeProvider.System).GetUtcNow());
-            }
-            else
-            {
-                serviceOrder.UpdateStatus(occurredAt: (timeProvider ?? TimeProvider.System).GetUtcNow());
-            }
-
-            await _serviceOrderRepository.UpdateAsync(serviceOrder, newParts, newWorkshopServices, cancellationToken);
-            await RecordHistoryAsync(serviceOrder, previousStatus, cancellationToken);
             BudgetResponse? budget = null;
-            if (previousStatus != ServiceOrderStatus.AwaitingApproval &&
-                serviceOrder.Status == ServiceOrderStatus.AwaitingApproval)
-            {
-                budget = await _openBudget.OpenFromServiceOrderAsync(serviceOrder.Id, cancellationToken);
-            }
+            await unitOfWork.ExecuteInTransactionAsync(
+                async token => budget = await ApplyUpdateAsync(serviceOrder, request, hasItemChanges, token),
+                cancellationToken);
             await notifier.NotifyAsync(serviceOrder, previousStatus, cancellationToken, budget);
             return ServiceOrderResponseMapper.MapDetail(serviceOrder);
         }, cancellationToken);
+
+    private async Task<BudgetResponse?> ApplyUpdateAsync(
+        ServiceOrder serviceOrder,
+        UpdateServiceOrderRequest request,
+        bool hasItemChanges,
+        CancellationToken cancellationToken)
+    {
+        IReadOnlyCollection<ServiceOrderWorkshop>? workshopServices = null;
+        IReadOnlyCollection<ServiceOrderWorkshop> newWorkshopServices = Array.Empty<ServiceOrderWorkshop>();
+        if (request.WorkshopServiceIds is not null)
+        {
+            (workshopServices, newWorkshopServices) = await ResolveWorkshopServicesAsync(
+                serviceOrder,
+                request.WorkshopServiceIds,
+                cancellationToken);
+        }
+
+        IReadOnlyCollection<ServiceOrderPart>? parts = null;
+        IReadOnlyCollection<ServiceOrderPart> newParts = Array.Empty<ServiceOrderPart>();
+        if (request.Parts is not null)
+        {
+            (parts, newParts) = await ResolvePartsAsync(serviceOrder, request.Parts, cancellationToken);
+        }
+
+        var previousStatus = serviceOrder.Status;
+        serviceOrder.Update(
+            request.MechanicId,
+            request.Description,
+            request.CheckList,
+            parts,
+            workshopServices);
+
+        if (previousStatus == ServiceOrderStatus.InExecution && hasItemChanges)
+        {
+            serviceOrder.RequestReapproval(hasItemChanges, (timeProvider ?? TimeProvider.System).GetUtcNow());
+        }
+        else
+        {
+            serviceOrder.UpdateStatus(occurredAt: (timeProvider ?? TimeProvider.System).GetUtcNow());
+        }
+
+        await _serviceOrderRepository.UpdateAsync(serviceOrder, newParts, newWorkshopServices, cancellationToken);
+        await RecordHistoryAsync(serviceOrder, previousStatus, cancellationToken);
+        return previousStatus != ServiceOrderStatus.AwaitingApproval &&
+            serviceOrder.Status == ServiceOrderStatus.AwaitingApproval
+            ? await _openBudget.OpenFromServiceOrderAsync(serviceOrder.Id, cancellationToken)
+            : null;
+    }
 
     private static bool HasItemChanges(ServiceOrder serviceOrder, UpdateServiceOrderRequest request)
     {
@@ -187,8 +200,7 @@ public sealed class UpdateServiceOrderUseCase(
         foreach (var removedPart in serviceOrder.Parts.Where(part => !requestedPartIds.Contains(part.PartId)))
         {
             var stock = await _stocks.GetByPartIdAsync(removedPart.PartId, cancellationToken)
-                ?? throw new KeyNotFoundException(
-                    $"There is no stock registered for part '{removedPart.PartId}'.");
+                ?? throw new KeyNotFoundException($"There is no stock registered for part '{removedPart.PartId}'.");
             touchedStocks[removedPart.PartId] = stock;
             stockDeltas[removedPart.PartId] = -removedPart.QuantityUsed;
         }
@@ -211,7 +223,7 @@ public sealed class UpdateServiceOrderUseCase(
             }
         }
 
-        foreach (var stock in touchedStocks.Values)
+        foreach (var stock in touchedStocks.Values.OrderBy(stock => stock.PartId))
         {
             await _stocks.UpdateAsync(stock, cancellationToken);
         }

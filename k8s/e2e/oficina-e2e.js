@@ -230,9 +230,9 @@ function runFlow(flow) {
     path: `/api/v1/service-order-history/service-order/${orderId}`, expectedStatus: 200,
     validate: expectHistory(MAIN_FLOW_HISTORY),
   }));
-  flow.then([order], 'Histórico', 'Acompanhamento público pelo documento', () => flow.call({
-    group: 'Histórico', name: 'Acompanhamento público pelo documento', method: 'GET',
-    path: `/api/v1/service-orders/${orderId}/track?document=${document}`, expectedStatus: 200, anonymous: true,
+  flow.then([order], 'Histórico', 'Acompanhamento da OS com token', () => flow.call({
+    group: 'Histórico', name: 'Acompanhamento da OS com token', method: 'GET',
+    path: `/api/v1/service-orders/${orderId}/track`, expectedStatus: 200,
     validate: expectStatus('Delivered'),
   }));
 

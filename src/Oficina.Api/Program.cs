@@ -75,9 +75,9 @@ builder.Services.AddSwaggerGen(options =>
         BearerFormat = "JWT",
         Description = "Informe somente o access token JWT."
     });
+    options.IncludeXmlComments(Path.Combine(AppContext.BaseDirectory, "Oficina.Api.xml"));
     options.OperationFilter<BearerSecurityOperationFilter>();
     options.OperationFilter<CorrelationOperationFilter>();
-    options.IncludeXmlComments(Path.Combine(AppContext.BaseDirectory, "Oficina.Api.xml"));
 });
 var app = builder.Build();
 
@@ -122,6 +122,7 @@ if (app.Configuration.GetValue("HttpsRedirection:Enabled", true))
 {
     app.UseHttpsRedirection();
 }
+app.UseStaticFiles();
 app.UseAuthentication();
 app.UseAuthorization();
 // /health e /health/live nao consultam dependencias; somente /health/ready verifica o Postgres.

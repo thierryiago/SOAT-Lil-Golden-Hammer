@@ -1,4 +1,6 @@
+using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
+using Oficina.Application.Common;
 using Oficina.Application.Metrics;
 using Oficina.Domain.Budget;
 using Oficina.Domain.Customers;
@@ -15,8 +17,11 @@ namespace Oficina.Infrastructure.Persistence;
 public class AppDbContext : DbContext
 {
     private const int EnumTextMaxLength = 30;
+    private const string DeadlockDetectedSqlState = "40P01";
 
     private const string UnknownHistoryStatus = "Unknown";
+
+    private List<ServiceOrderEvent>? _transactionEvents;
 
     public AppDbContext(DbContextOptions<AppDbContext> options) : base(options)
     {
@@ -41,30 +46,45 @@ public class AppDbContext : DbContext
         return result;
     }
 
-    public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess,
-        CancellationToken cancellationToken = default)
-    {
-        var orders = GetOrdersWithPendingEvents();
-        var result = await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
-        PublishPersistedEvents(orders);
-        return result;
-    }
-
     private ServiceOrder[] GetOrdersWithPendingEvents() => ChangeTracker.Entries<ServiceOrder>()
         .Where(entry => entry.State is EntityState.Added or EntityState.Modified && entry.Entity.DomainEvents.Count > 0)
         .Select(entry => entry.Entity)
         .ToArray();
 
-    private static void PublishPersistedEvents(IEnumerable<ServiceOrder> orders)
+    private void PublishPersistedEvents(IEnumerable<ServiceOrder> orders)
     {
         foreach (var order in orders)
         {
-            foreach (var domainEvent in order.DomainEvents)
-                BusinessMetrics.Record(domainEvent);
+            if (_transactionEvents is { } pendingEvents)
+            {
+                pendingEvents.AddRange(order.DomainEvents);
+            }
+            else
+            {
+                foreach (var domainEvent in order.DomainEvents)
+                {
+                    BusinessMetrics.Record(domainEvent);
+                }
+            }
 
             order.ClearDomainEvents();
         }
     }
+
+    internal void BufferTransactionEvents() => _transactionEvents = [];
+
+    internal void PublishTransactionEvents()
+    {
+        var events = _transactionEvents!;
+        _transactionEvents = null;
+
+        foreach (var domainEvent in events)
+        {
+            BusinessMetrics.Record(domainEvent);
+        }
+    }
+
+    internal void ClearTransactionEvents() => _transactionEvents = null;
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -225,7 +245,7 @@ public class AppDbContext : DbContext
                 .OnDelete(DeleteBehavior.Restrict)
                 .IsRequired();
             e.Property(e => e.CreatedDate).IsRequired();
-            e.Property(e => e.Quantity).IsRequired();
+            e.Property(e => e.Quantity).IsRequired().IsConcurrencyToken();
             e.HasIndex(e => e.PartId).IsUnique();
             e.ToTable(t => t.HasCheckConstraint("CK_StockParts_Quantity", "\"Quantity\" >= 0"));
         });
@@ -287,6 +307,33 @@ public class AppDbContext : DbContext
             e.ToTable(t => t.HasCheckConstraint("CK_BudgetWorkshopServices_UnitPrice", "\"UnitPrice\" >= 0"));
         });
     }
+
+    public override async Task<int> SaveChangesAsync(
+        bool acceptAllChangesOnSuccess,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var orders = GetOrdersWithPendingEvents();
+            var result = await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+            PublishPersistedEvents(orders);
+            return result;
+        }
+        catch (Exception exception) when (IsConcurrencyConflict(exception))
+        {
+            var message = exception is DbUpdateConcurrencyException concurrency &&
+                concurrency.Entries.Any(entry => entry.Entity is ServiceOrder)
+                ? "A ordem de serviço foi alterada por outra operação. Recarregue e tente novamente."
+                : "The record was changed by another request. Reload it and try again.";
+            throw new ConflictException(message, exception);
+        }
+    }
+
+    private static bool IsConcurrencyConflict(Exception? exception) =>
+        exception is not null &&
+        (exception is DbUpdateConcurrencyException ||
+         exception is DbException { SqlState: DeadlockDetectedSqlState } ||
+         IsConcurrencyConflict(exception.InnerException));
 
     private static string ToSqlList(IEnumerable<string> values) =>
         string.Join(", ", values.Select(value => $"'{value}'"));

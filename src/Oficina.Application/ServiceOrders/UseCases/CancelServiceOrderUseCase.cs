@@ -1,6 +1,7 @@
 using Oficina.Application.Metrics;
 using Oficina.Application.Notifications;
 using Oficina.Application.Budgets.UseCases;
+using Oficina.Application.Common;
 using Oficina.Application.ServiceOrderHistories;
 using Oficina.Application.Stocks;
 using Oficina.Domain.ServiceOrders;
@@ -14,6 +15,7 @@ public sealed class CancelServiceOrderUseCase(
     SetBudgetApprovalByServiceOrderUseCase setBudgetApproval,
     IStockRepository stocks,
     ServiceOrderStatusNotifier notifier,
+    IUnitOfWork unitOfWork,
     TimeProvider? timeProvider = null)
 {
     private readonly IServiceOrderRepository _serviceOrderRepository = serviceOrders;
@@ -21,7 +23,10 @@ public sealed class CancelServiceOrderUseCase(
     private readonly SetBudgetApprovalByServiceOrderUseCase _setBudgetApproval = setBudgetApproval;
     private readonly IStockRepository _stocks = stocks;
 
-    public Task<ServiceOrderDetailResponse> ExecuteAsync(Guid serviceOrderId, CancellationToken cancellationToken) =>
+    public Task<ServiceOrderDetailResponse> ExecuteAsync(
+        Guid serviceOrderId,
+        CancellationToken cancellationToken,
+        Guid? expectedBudgetId = null) =>
         BusinessMetrics.TrackProcessingAsync<ServiceOrderDetailResponse>(nameof(CancelServiceOrderUseCase), async () =>
         {
             var serviceOrder = await GetAwaitingApprovalServiceOrderAsync(serviceOrderId, cancellationToken);
@@ -29,15 +34,17 @@ public sealed class CancelServiceOrderUseCase(
             var previousStatus = serviceOrder.Status;
             serviceOrder.UpdateStatus(clientApproved: false, occurredAt: (timeProvider ?? TimeProvider.System).GetUtcNow());
 
-            await ReturnPartsToStockAsync(serviceOrder.Parts, cancellationToken);
-
-            await _serviceOrderRepository.UpdateAsync(
-                serviceOrder,
-                Array.Empty<ServiceOrderPart>(),
-                Array.Empty<ServiceOrderWorkshop>(),
-                cancellationToken);
-            await RecordHistoryAsync(serviceOrder, previousStatus, cancellationToken);
-            await _setBudgetApproval.SetApprovalByServiceOrderAsync(serviceOrder.Id, false, cancellationToken);
+            await unitOfWork.ExecuteInTransactionAsync(async token =>
+            {
+                await ReturnPartsToStockAsync(serviceOrder.Parts, token);
+                await _serviceOrderRepository.UpdateAsync(
+                    serviceOrder,
+                    Array.Empty<ServiceOrderPart>(),
+                    Array.Empty<ServiceOrderWorkshop>(),
+                    token);
+                await RecordHistoryAsync(serviceOrder, previousStatus, token);
+                await _setBudgetApproval.SetApprovalByServiceOrderAsync(serviceOrder.Id, false, token, expectedBudgetId);
+            }, cancellationToken);
 
             await notifier.NotifyAsync(serviceOrder, previousStatus, cancellationToken);
             return ServiceOrderResponseMapper.MapDetail(serviceOrder);
@@ -67,8 +74,7 @@ public sealed class CancelServiceOrderUseCase(
 
         if (serviceOrder.Status != ServiceOrderStatus.AwaitingApproval)
         {
-            throw new ServiceOrderValidationException(
-                $"Invalid service order for this action. Current status: {serviceOrder.Status?.ToString() ?? "None"}.");
+            throw new ServiceOrderNotAwaitingApprovalException(serviceOrder.Status?.ToString());
         }
 
         return serviceOrder;
@@ -78,7 +84,7 @@ public sealed class CancelServiceOrderUseCase(
         IReadOnlyCollection<ServiceOrderPart> parts,
         CancellationToken cancellationToken)
     {
-        foreach (var part in parts)
+        foreach (var part in parts.OrderBy(part => part.PartId))
         {
             var stock = await _stocks.GetByPartIdAsync(part.PartId, cancellationToken);
             if (stock is null)

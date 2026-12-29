@@ -86,35 +86,9 @@ public sealed class ServiceOrderQueryUseCasesTests
     {
         var useCase = new TrackServiceOrderUseCase(
             new FakeServiceOrderRepository(),
-            new FakeCustomerRepository(),
             new FakeServiceOrderHistoryRepository());
 
-        var result = await useCase.ExecuteAsync(
-            Guid.NewGuid(),
-            "11144477735",
-            CancellationToken.None);
-
-        Assert.Null(result);
-    }
-
-    [Fact]
-    public async Task TrackServiceOrder_should_return_null_when_document_does_not_match()
-    {
-        var customers = new FakeCustomerRepository();
-        var customer = Customer.Create("Alice", "alice@email.com", "11999990000", "11144477735");
-        await customers.AddAsync(customer, CancellationToken.None);
-        var orders = new FakeServiceOrderRepository();
-        var order = ServiceOrder.Open(customer.Id, Guid.NewGuid(), "Checkup");
-        await orders.AddAsync(order, CancellationToken.None);
-        var useCase = new TrackServiceOrderUseCase(
-            orders,
-            customers,
-            new FakeServiceOrderHistoryRepository());
-
-        var result = await useCase.ExecuteAsync(
-            order.Id,
-            "52998224725",
-            CancellationToken.None);
+        var result = await useCase.ExecuteAsync(Guid.NewGuid(), CancellationToken.None);
 
         Assert.Null(result);
     }
@@ -122,11 +96,8 @@ public sealed class ServiceOrderQueryUseCasesTests
     [Fact]
     public async Task TrackServiceOrder_should_return_timeline_ordered_descending()
     {
-        var customers = new FakeCustomerRepository();
-        var customer = Customer.Create("Alice", "alice@email.com", "11999990000", "11144477735");
-        await customers.AddAsync(customer, CancellationToken.None);
         var orders = new FakeServiceOrderRepository();
-        var order = ServiceOrder.Open(customer.Id, Guid.NewGuid(), "Checkup");
+        var order = ServiceOrder.Open(Guid.NewGuid(), Guid.NewGuid(), "Checkup");
         await orders.AddAsync(order, CancellationToken.None);
         var history = new FakeServiceOrderHistoryRepository();
         var older = new ServiceOrderHistory(Guid.NewGuid(), order.Id, "Received", DateTime.UtcNow.AddMinutes(-30));
@@ -134,16 +105,16 @@ public sealed class ServiceOrderQueryUseCasesTests
         await history.AddAsync(older, CancellationToken.None);
         await history.AddAsync(newer, CancellationToken.None);
         using var cancellation = new CancellationTokenSource();
-        var useCase = new TrackServiceOrderUseCase(orders, customers, history);
+        var useCase = new TrackServiceOrderUseCase(orders, history);
 
-        var result = await useCase.ExecuteAsync(order.Id, "111.444.777-35", cancellation.Token);
+        var result = await useCase.ExecuteAsync(order.Id, cancellation.Token);
 
         Assert.NotNull(result);
-        Assert.Equal(order.Id, result.Id);
-        Assert.Equal(newer.StatusName, result.History.First().Status);
-        Assert.Equal(older.StatusName, result.History.Last().Status);
+        Assert.Equal(order.CustomerId, result.CustomerId);
+        Assert.Equal(order.Id, result.Response.Id);
+        Assert.Equal(newer.StatusName, result.Response.History.First().Status);
+        Assert.Equal(older.StatusName, result.Response.History.Last().Status);
         Assert.Equal(cancellation.Token, orders.GetByIdCancellationToken);
-        Assert.Equal(cancellation.Token, customers.GetByIdCancellationToken);
         Assert.Equal(cancellation.Token, history.FindCancellationToken);
     }
 
@@ -180,6 +151,28 @@ public sealed class ServiceOrderQueryUseCasesTests
         Assert.Equal(ServiceOrderStatus.Created.ToString(), result.First().Status);
         Assert.Equal(cancellation.Token, customers.GetByDocumentCancellationToken);
         Assert.Equal(cancellation.Token, orders.ListByCustomerCancellationToken);
+    }
+
+    [Fact]
+    public async Task TrackServiceOrdersForCustomer_should_list_only_the_customer_orders_by_created_at_descending()
+    {
+        var customerId = Guid.NewGuid();
+        var orders = new FakeServiceOrderRepository();
+        var first = ServiceOrder.Open(customerId, Guid.NewGuid(), "First");
+        await orders.AddAsync(first, CancellationToken.None);
+        await Task.Delay(10);
+        var second = ServiceOrder.Open(customerId, Guid.NewGuid(), "Second");
+        await orders.AddAsync(second, CancellationToken.None);
+        await orders.AddAsync(ServiceOrder.Open(Guid.NewGuid(), Guid.NewGuid(), "Another customer"), CancellationToken.None);
+        var customers = new FakeCustomerRepository();
+        using var cancellation = new CancellationTokenSource();
+        var useCase = new TrackServiceOrdersByDocumentUseCase(orders, customers);
+
+        var result = await useCase.ExecuteForCustomerAsync(customerId, cancellation.Token);
+
+        Assert.Equal([second.Id, first.Id], result.Select(item => item.Id));
+        Assert.Equal(cancellation.Token, orders.ListByCustomerCancellationToken);
+        Assert.Equal(default, customers.GetByDocumentCancellationToken);
     }
 
     [Fact]

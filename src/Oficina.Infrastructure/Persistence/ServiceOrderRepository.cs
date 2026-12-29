@@ -1,5 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using Oficina.Application.Common;
 using Oficina.Application.ServiceOrders;
 using Oficina.Domain.ServiceOrders;
 
@@ -83,17 +82,8 @@ public sealed class ServiceOrderRepository : IServiceOrderRepository
             _appDbContext.Add(workshopService);
         }
 
-        try
-        {
-            _appDbContext.ServiceOrders.Update(serviceOrder);
-            await _appDbContext.SaveChangesAsync(cancellationToken);
-        }
-        catch (DbUpdateConcurrencyException ex)
-        {
-            throw new ConflictException(
-                "A ordem de serviço foi alterada por outra operação. Recarregue e tente novamente.",
-                ex);
-        }
+        _appDbContext.ServiceOrders.Update(serviceOrder);
+        await _appDbContext.SaveChangesAsync(cancellationToken);
     }
 
 

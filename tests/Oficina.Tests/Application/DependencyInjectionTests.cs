@@ -92,7 +92,7 @@ public sealed class DependencyInjectionTests
             typeof(GetBudgetByIdUseCase),
             typeof(OpenBudgetFromServiceOrderUseCase),
             typeof(SetBudgetApprovalByServiceOrderUseCase),
-            typeof(SetBudgetApprovalByBudgetIdUseCase),
+            typeof(DecideBudgetUseCase),
         ];
 
         foreach (var serviceType in expectedServices)

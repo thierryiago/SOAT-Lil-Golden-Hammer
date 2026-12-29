@@ -1,5 +1,6 @@
 using System.Diagnostics.Metrics;
 using Oficina.Application.Common;
+using Oficina.Application.ServiceOrders;
 using Oficina.Domain.ServiceOrders;
 using Oficina.Domain.Stocks;
 
@@ -64,7 +65,7 @@ public static class BusinessMetrics
                 KeyNotFoundException => "not_found",
                 InsufficientStockException => "insufficient_stock",
                 ConflictException => "conflict",
-                ServiceOrderValidationException => "validation",
+                ServiceOrderValidationException or ServiceOrderNotAwaitingApprovalException => "validation",
                 _ => null
             };
 

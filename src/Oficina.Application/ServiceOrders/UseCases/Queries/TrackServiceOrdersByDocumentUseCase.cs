@@ -24,13 +24,26 @@ public sealed class TrackServiceOrdersByDocumentUseCase(
                 return [];
             }
 
-            var orders = await _serviceOrderRepository.ListByCustomerAsync(customer.Id, cancellationToken);
-            return [.. orders
-                .OrderByDescending(order => order.CreatedAt)
-                .Select(order => new ServiceOrderTrackingSummaryResponse(
-                    order.Id,
-                    order.Status?.ToString(),
-                    order.Description,
-                    order.CreatedAt))];
+            return await ListForCustomerAsync(customer.Id, cancellationToken);
         }, cancellationToken);
+
+    public Task<IReadOnlyCollection<ServiceOrderTrackingSummaryResponse>> ExecuteForCustomerAsync(
+        Guid customerId,
+        CancellationToken cancellationToken) =>
+        BusinessMetrics.TrackProcessingAsync(nameof(TrackServiceOrdersByDocumentUseCase),
+            () => ListForCustomerAsync(customerId, cancellationToken), cancellationToken);
+
+    private async Task<IReadOnlyCollection<ServiceOrderTrackingSummaryResponse>> ListForCustomerAsync(
+        Guid customerId,
+        CancellationToken cancellationToken)
+    {
+        var orders = await _serviceOrderRepository.ListByCustomerAsync(customerId, cancellationToken);
+        return [.. orders
+            .OrderByDescending(order => order.CreatedAt)
+            .Select(order => new ServiceOrderTrackingSummaryResponse(
+                order.Id,
+                order.Status?.ToString(),
+                order.Description,
+                order.CreatedAt))];
+    }
 }

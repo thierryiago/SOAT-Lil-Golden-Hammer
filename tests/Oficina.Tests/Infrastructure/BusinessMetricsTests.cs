@@ -7,6 +7,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Oficina.Application.Common;
 using Oficina.Application.Metrics;
 using Oficina.Application.ServiceOrders.UseCases;
 using Oficina.Domain.Customers;
@@ -135,9 +136,46 @@ public sealed class BusinessMetricsTests
         firstOrder.UpdateStatus(finalized: true, occurredAt: Start.AddHours(1));
         secondOrder.UpdateStatus(finalized: true, occurredAt: Start.AddHours(2));
         await first.SaveChangesAsync();
-        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => second.SaveChangesAsync());
+        var conflict = await Assert.ThrowsAsync<ConflictException>(() => second.SaveChangesAsync());
+        Assert.IsType<DbUpdateConcurrencyException>(conflict.InnerException);
 
         Assert.Equal(3600, Assert.Single(capture.For(BusinessMetrics.StatusDurationName)).Value);
+    }
+
+    [Fact]
+    public async Task Order_creation_is_only_measured_after_the_transaction_commits()
+    {
+        using var capture = new MeasurementCapture();
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<AppDbContext>().UseSqlite(connection).Options;
+        await using var context = new AppDbContext(options);
+        await context.Database.EnsureCreatedAsync();
+        var customer = Customer.Create("Test Customer", "customer@example.test", "11999990000", "11144477735");
+        var vehicle = Vehicle.Create(customer.Id, "ABC1D23", "Test", "Car", 2020, EnumVehicleCategory.Car);
+        context.AddRange(customer, vehicle);
+        await context.SaveChangesAsync();
+        var unitOfWork = new UnitOfWork(context);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            context.Add(ServiceOrder.Open(customer.Id, vehicle.Id, "Rolled back", Start));
+            await context.SaveChangesAsync(token);
+            Assert.Empty(capture.For(BusinessMetrics.CreatedName));
+            throw new InvalidOperationException("Simulated transaction failure.");
+        }, CancellationToken.None));
+
+        Assert.Empty(capture.For(BusinessMetrics.CreatedName));
+        Assert.Empty(await context.ServiceOrders.ToListAsync());
+
+        await unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            context.Add(ServiceOrder.Open(customer.Id, vehicle.Id, "Committed", Start));
+            await context.SaveChangesAsync(token);
+            Assert.Empty(capture.For(BusinessMetrics.CreatedName));
+        }, CancellationToken.None);
+
+        Assert.Equal(1, Assert.Single(capture.For(BusinessMetrics.CreatedName)).Value);
     }
 
     [Fact]

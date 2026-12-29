@@ -1,3 +1,5 @@
+using Oficina.Application.Common;
+
 namespace Oficina.Application.Budgets.UseCases;
 
 public sealed class SetBudgetApprovalByServiceOrderUseCase(IBudgetRepository budgets)
@@ -5,10 +7,16 @@ public sealed class SetBudgetApprovalByServiceOrderUseCase(IBudgetRepository bud
     public async Task SetApprovalByServiceOrderAsync(
         Guid serviceOrderId,
         bool isApproved,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Guid? expectedBudgetId = null)
     {
         var budget = await budgets.GetByServiceOrderIdAsync(serviceOrderId, cancellationToken)
             ?? throw new KeyNotFoundException("Budget was not found for the service order.");
+
+        if (expectedBudgetId.HasValue && budget.Id != expectedBudgetId)
+        {
+            throw new ConflictException("The budget was replaced by a newer version.");
+        }
 
         if (budget.IsApproved.HasValue)
         {
