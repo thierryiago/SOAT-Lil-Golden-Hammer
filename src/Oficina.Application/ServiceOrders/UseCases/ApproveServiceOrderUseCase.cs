@@ -18,7 +18,10 @@ public sealed class ApproveServiceOrderUseCase(
     private readonly IServiceOrderHistoryRepository _history = history;
     private readonly SetBudgetApprovalByServiceOrderUseCase _setBudgetApproval = setBudgetApproval;
 
-    public async Task<ServiceOrderDetailResponse> ExecuteAsync(Guid serviceOrderId, CancellationToken cancellationToken)
+    public async Task<ServiceOrderDetailResponse> ExecuteAsync(
+        Guid serviceOrderId,
+        CancellationToken cancellationToken,
+        Guid? expectedBudgetId = null)
     {
         var serviceOrder = await GetAwaitingApprovalServiceOrderAsync(serviceOrderId, cancellationToken);
 
@@ -33,7 +36,7 @@ public sealed class ApproveServiceOrderUseCase(
                 newWorkshopServices: Array.Empty<ServiceOrderWorkshop>(),
                 token);
             await RecordHistoryAsync(serviceOrder, previousStatus, token);
-            await _setBudgetApproval.SetApprovalByServiceOrderAsync(serviceOrder.Id, true, token);
+            await _setBudgetApproval.SetApprovalByServiceOrderAsync(serviceOrder.Id, true, token, expectedBudgetId);
         }, cancellationToken);
 
         await notifier.NotifyAsync(serviceOrder, previousStatus, cancellationToken);

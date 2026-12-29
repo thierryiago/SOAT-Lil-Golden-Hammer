@@ -24,8 +24,8 @@ public sealed class DecideBudgetUseCase(
         try
         {
             return approved
-                ? await approveServiceOrder.ExecuteAsync(budget.ServiceOrderId, cancellationToken)
-                : await cancelServiceOrder.ExecuteAsync(budget.ServiceOrderId, cancellationToken);
+                ? await approveServiceOrder.ExecuteAsync(budget.ServiceOrderId, cancellationToken, budget.Id)
+                : await cancelServiceOrder.ExecuteAsync(budget.ServiceOrderId, cancellationToken, budget.Id);
         }
         catch (ServiceOrderNotAwaitingApprovalException exception)
         {

@@ -550,7 +550,7 @@ Authorization: Bearer {{issueToken.response.body.$.accessToken}}
 # Cada OS do fluxo Created -> Delivered produz sete notificacoes de status.
 # Uma OS cancelada apos AwaitingApproval produz cinco. Cada retorno para
 # aprovacao seguido de nova aprovacao acrescenta duas notificacoes.
-# As instrucoes do orcamento usam App__PublicBaseUrl (http://localhost:8080 no Docker).
+# O link de decisao do orcamento usa App__PublicBaseUrl (http://localhost:8080 no Docker).
 #
 # Limpeza opcional
 #

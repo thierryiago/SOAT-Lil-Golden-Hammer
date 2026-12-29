@@ -8,7 +8,7 @@ namespace Oficina.Tests.Infrastructure;
 public sealed class SendServiceOrderOpenedAwaitingApprovalTests
 {
     [Fact]
-    public async Task Should_send_html_email_with_every_opening_data_and_decision_buttons()
+    public async Task Should_send_html_email_with_every_opening_data_and_the_decision_page_link()
     {
         var transport = new FakeEmailTransport();
         var sender = new SendServiceOrderOpenedAwaitingApproval(transport, CreateDecisionLinks());
@@ -34,10 +34,8 @@ public sealed class SendServiceOrderOpenedAwaitingApprovalTests
         Assert.Contains("<li>Troca de oleo | Preço unitário: 100.00</li>", body);
         Assert.Contains("<li>Filtro | Quantidade: 2 | Preço unitário: 10.00 | Total: 20.00</li>", body);
         Assert.Contains("<strong>Valor total:</strong> 120.00", body);
-        Assert.Contains("<code>POST https://oficina.example.test/auth/cpf</code>", body);
-        Assert.Contains($"<code>POST https://oficina.example.test/api/v1/budgets/{email.Budget.Id}/approve</code>", body);
-        Assert.Contains($"<code>POST https://oficina.example.test/api/v1/budgets/{email.Budget.Id}/reject</code>", body);
-        Assert.DoesNotContain("href=", body);
+        Assert.Contains($"href=\"https://oficina.example.test/budget-decision/index.html?budgetId={email.Budget.Id}\"", body);
+        Assert.DoesNotContain("/api/v1/budgets/", body);
     }
 
     [Fact]

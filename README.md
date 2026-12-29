@@ -71,7 +71,7 @@ APIs criadas ou alteradas na fase:
 - **Abertura de OS completa:** `POST /api/v1/service-orders/with-items`, com cliente, veículo, serviços e peças, devolvendo o identificador da OS.
 - **Consulta de status da OS:** `GET /api/v1/service-orders/{id}/track`, `GET /api/v1/service-orders/track` e `GET /api/v1/service-orders/{id}`, com o token do cliente (só as próprias OS) ou de admin. Ver [Autenticação e autorização](#autenticação-e-autorização).
 - **Listagem priorizada:** `GET /api/v1/service-orders/status`, ordenada por `InExecution` > `AwaitingApproval` > `InDiagnosis` > `Received` e da OS mais antiga para a mais nova, sem as finalizadas e entregues (exclusão lógica, só na consulta).
-- **Atualização de status por e-mail:** o cliente recebe um e-mail a cada mudança de status. O e-mail de orçamento explica como aprovar ou recusar: o cliente obtém o token com o CPF e envia `POST /api/v1/budgets/{id}/approve` ou `POST /api/v1/budgets/{id}/reject`. O cliente com CNPJ é orientado a falar com a oficina.
+- **Atualização de status por e-mail:** o cliente recebe um e-mail a cada mudança de status. O e-mail de orçamento leva a uma página que pede o CPF, obtém o token do cliente e envia `POST /api/v1/budgets/{id}/approve` ou `POST /api/v1/budgets/{id}/reject`. O cliente com CNPJ é orientado a falar com a oficina.
 - **Aprovação de orçamento por notificação externa:** o webhook autenticado para sistemas externos não foi implementado: a [#108](https://github.com/thierryiago/SOAT-Fase-1-Lil-Golden-Hammer/issues/108) foi fechada sem código. A decisão do orçamento é feita por `POST /api/v1/budgets/{id}/approve` e `/reject`.
 
 A infraestrutura de nuvem (VPC, EKS, RDS, IAM e S3) é **emulada pelo [LocalStack](https://www.localstack.cloud/)**: nenhum recurso da AWS real é usado. A justificativa está em [LocalStack: decisão e limitações](#localstack-decisão-e-limitações).
@@ -359,7 +359,7 @@ O mesmo `.env` é usado pelo Docker Compose (interpolação do `docker-compose.y
 
 | Variável | Destino K8S-3 | Uso |
 |---|---|---|
-| `App__PublicBaseUrl` | ConfigMap | Origem pública citada no e-mail de orçamento (`/auth/cpf` e rotas de decisão); deve ser a URL do API Gateway; obrigatória no startup |
+| `App__PublicBaseUrl` | ConfigMap | Origem pública do link do e-mail de orçamento (página de decisão); deve ser a URL do API Gateway; obrigatória no startup |
 | `ConnectionStrings__Database` | Secret | Connection string da API e do Job de migrations; no Compose é montada a partir de `POSTGRES_DB`, `POSTGRES_USER` e `POSTGRES_PASSWORD` |
 | `Jwt__SigningKey` | Secret | Chave de assinatura do JWT, com pelo menos 32 bytes |
 | `Smtp__Host`, `Smtp__Port`, `Smtp__From`, `Smtp__EnableSsl` | ConfigMap | Endereço, porta, remetente e TLS do SMTP; Mailpit no Compose |
@@ -573,6 +573,7 @@ A API usa JWT Bearer com dois perfis, definidos pela claim `role`:
 | `POST /api/v1/auth/token` | sim | sim | sim |
 | `GET /health`, `GET /health/live`, `GET /health/ready` | sim | sim | sim |
 | `GET /` (redireciona para o Swagger) e `/swagger` | sim | sim | sim |
+| `GET /budget-decision/*` (página de decisão do orçamento, sem dados do cliente) | sim | sim | sim |
 | `GET /api/v1/customers/{id}` | 401 | só o próprio cadastro | sim |
 | `GET /api/v1/service-orders/{id}` | 401 | só as próprias OS | sim |
 | `GET /api/v1/service-orders/{id}/track` | 401 | só as próprias OS | sim |
@@ -584,7 +585,7 @@ No Swagger, toda operação protegida tem o cadeado do Bearer, e a descrição c
 
 ### Token de cliente no ambiente local
 
-O `/auth/cpf` vem da Lambda e do API Gateway (LAMBDA-3, LAMBDA-4 e INFRA-4) e não existe no Docker Compose: chamado na API, responde `404`. Até lá, para testar o fluxo do cliente localmente, gere um JWT HS256 assinado com o `Jwt__SigningKey` do `.env`, com `iss=Oficina.Api`, `aud=Oficina.Administration`, `role=customer` e `sub` igual ao ID do cliente.
+O `/auth/cpf` vem da Lambda e do API Gateway (LAMBDA-3, LAMBDA-4 e INFRA-4) e não existe no Docker Compose: chamado na API, responde `404`. Por isso, a página de decisão do orçamento abre localmente, mas avisa que a identificação por CPF está indisponível. Até lá, para testar o fluxo do cliente localmente, gere um JWT HS256 assinado com o `Jwt__SigningKey` do `.env`, com `iss=Oficina.Api`, `aud=Oficina.Administration`, `role=customer` e `sub` igual ao ID do cliente.
 
 ---
 
@@ -1040,13 +1041,13 @@ Depois disso, abra o Mailpit e confirme a mensagem capturada.
 
 A abertura da OS e cada mudança efetiva de status enviam um e-mail em português ao cliente, com identificação da OS, veículo, acontecimento e status atual. Atualizações sem mudança de status não enviam mensagem.
 
-Em **Aguardando aprovação**, o próprio e-mail de orçamento contém a atualização e as instruções para aprovar ou recusar. Em **Finalizada**, a mensagem de veículo pronto informa a conclusão. Não há e-mail adicional nesses eventos. Alterações de composição durante a execução geram uma nova versão de orçamento e uma nova mensagem solicitando aprovação.
+Em **Aguardando aprovação**, o próprio e-mail de orçamento contém a atualização e o link para aprovar ou recusar. Em **Finalizada**, a mensagem de veículo pronto informa a conclusão. Não há e-mail adicional nesses eventos. Alterações de composição durante a execução geram uma nova versão de orçamento e uma nova mensagem solicitando aprovação.
 
 Falhas na preparação ou no SMTP são registradas em log, sem desfazer a operação nem retornar erro HTTP por causa do e-mail. O envio ocorre após a persistência e não possui fila ou tentativas automáticas.
 
 Para verificar localmente, use `docker compose up --build -d` e execute o fluxo de OS em `oficina.http` com um cliente fictício. No Mailpit (`http://localhost:8025`), filtre pelo destinatário: o caminho Criada → Recebida → Em diagnóstico → Aguardando aprovação → Em execução → Finalizada → Entregue deve produzir **sete mensagens**. O caminho que termina em Rejeitada produz **cinco**. Cada retorno para aprovação e nova aprovação acrescenta duas mensagens. Confira os textos, a identificação da OS e a presença de apenas um orçamento por entrada em Aguardando aprovação.
 
-As instruções de decisão usam `App__PublicBaseUrl`. Para o Docker Compose local, mantenha `http://localhost:8080` no `.env`; fora dele, use a URL do API Gateway. O e-mail não tem links: aprovar ou recusar exige o token do cliente no header `Authorization`, que um link não envia, e o projeto não tem interface web. O cliente com CNPJ recebe a orientação de falar com a oficina, porque a Lambda aceita só CPF.
+O link de decisão usa `App__PublicBaseUrl`. Para o Docker Compose local, mantenha `http://localhost:8080` no `.env`; fora dele, use a URL do API Gateway. O link abre `/budget-decision/index.html?budgetId={id}`, uma página estática servida pela API. Abrir o link não muda nada: o cliente informa o CPF, escolhe aprovar ou recusar e confirma; só então a página obtém o token em `/auth/cpf` e envia a decisão com o header `Authorization`. O token não é armazenado no navegador. O cliente com CNPJ recebe a orientação de falar com a oficina, porque a Lambda aceita só CPF.
 
 ---
 

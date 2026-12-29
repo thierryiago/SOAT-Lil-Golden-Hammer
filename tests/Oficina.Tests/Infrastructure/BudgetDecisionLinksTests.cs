@@ -10,25 +10,25 @@ public sealed class BudgetDecisionLinksTests
     [InlineData("https://oficina.example.test/", "https://oficina.example.test")]
     [InlineData("https://gateway.example.test/prod", "https://gateway.example.test/prod")]
     [InlineData("https://gateway.example.test/prod/", "https://gateway.example.test/prod")]
-    public void Links_should_keep_the_public_base_url_path(string publicBaseUrl, string expectedBaseUrl)
+    public void Link_should_keep_the_public_base_url_path(string publicBaseUrl, string expectedBaseUrl)
     {
         var budgetId = Guid.NewGuid();
         var links = LinksFor(publicBaseUrl);
 
-        Assert.Equal($"{expectedBaseUrl}/auth/cpf", links.CustomerToken());
-        Assert.Equal($"{expectedBaseUrl}/api/v1/budgets/{budgetId}/approve", links.Approve(budgetId));
-        Assert.Equal($"{expectedBaseUrl}/api/v1/budgets/{budgetId}/reject", links.Reject(budgetId));
+        Assert.Equal($"{expectedBaseUrl}/budget-decision/index.html?budgetId={budgetId}", links.DecisionPage(budgetId));
     }
 
     [Theory]
     [InlineData("52998224725")]
     [InlineData("529.982.247-25")]
-    public void Instructions_should_show_how_to_send_the_cpf(string customerDocument)
+    public void Instructions_should_link_a_cpf_customer_to_the_decision_page(string customerDocument)
     {
-        var instructions = LinksFor("https://oficina.example.test").InstructionsHtml(Guid.NewGuid(), customerDocument);
+        var budgetId = Guid.NewGuid();
+        var links = LinksFor("https://oficina.example.test");
 
-        Assert.Contains("<code>Content-Type: application/json</code>", instructions);
-        Assert.Contains("<code>{ \"cpf\": \"SEU_CPF\" }</code>", instructions);
+        var instructions = links.InstructionsHtml(budgetId, customerDocument);
+
+        Assert.Contains($"href=\"{links.DecisionPage(budgetId)}\"", instructions);
     }
 
     [Theory]
@@ -42,8 +42,7 @@ public sealed class BudgetDecisionLinksTests
 
         Assert.Contains("entre em contato com a oficina", instructions);
         Assert.Contains($"<strong>{budgetId}</strong>", instructions);
-        Assert.DoesNotContain("/auth/cpf", instructions);
-        Assert.DoesNotContain("SEU_CPF", instructions);
+        Assert.DoesNotContain("href=", instructions);
     }
 
     private static BudgetDecisionLinks LinksFor(string publicBaseUrl) =>

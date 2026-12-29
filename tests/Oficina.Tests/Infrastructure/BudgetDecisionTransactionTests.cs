@@ -28,6 +28,7 @@ public sealed class BudgetDecisionTransactionTests : IAsyncLifetime
     private Guid _orderId;
     private Guid _budgetId;
     private Guid _partId;
+    private Guid _workshopServiceId;
 
     public async Task InitializeAsync()
     {
@@ -93,10 +94,51 @@ public sealed class BudgetDecisionTransactionTests : IAsyncLifetime
     public async Task Item_change_that_loses_to_a_decision_should_not_reserve_stock()
     {
         await using var context = CreateContext();
-        var orders = new InterleavedOrderRepository(context, () => DecideAsync(approved: true));
+        var update = CreateUpdateUseCase(context, () => DecideAsync(approved: true));
+
+        await Assert.ThrowsAsync<ConflictException>(() => update.ExecuteAsync(
+            new UpdateServiceOrderRequest(_orderId, Parts: [new AddPartToServiceOrderRequest(_partId, UsedQuantity + 3)]),
+            CancellationToken.None));
+
+        await AssertStateAsync(ServiceOrderStatus.InExecution, true, StockQuantity, expectedHistory: 1);
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task Decision_should_not_reach_a_newer_budget_version(bool approved, bool replacedBeforeOrderRead)
+    {
+        var sender = new CountingEmailSender();
+
+        await Assert.ThrowsAsync<ConflictException>(() => DecideAsync(
+            approved,
+            sender,
+            afterOrderRead: replacedBeforeOrderRead ? null : ApproveAndReplaceBudgetAsync,
+            afterBudgetRead: replacedBeforeOrderRead ? ApproveAndReplaceBudgetAsync : null));
+
+        await AssertStateAsync(ServiceOrderStatus.AwaitingApproval, true, StockQuantity, expectedHistory: 2);
+        await using var context = CreateContext();
+        Assert.Null((await context.Budgets.SingleAsync(budget => budget.Id != _budgetId)).IsApproved);
+        Assert.Equal(0, sender.StatusEmails);
+    }
+
+    private async Task ApproveAndReplaceBudgetAsync()
+    {
+        await DecideAsync(approved: true);
+        await using var context = CreateContext();
+        await CreateUpdateUseCase(context).ExecuteAsync(
+            new UpdateServiceOrderRequest(_orderId, WorkshopServiceIds: [_workshopServiceId]),
+            CancellationToken.None);
+    }
+
+    private static UpdateServiceOrderUseCase CreateUpdateUseCase(AppDbContext context, Func<Task>? afterOrderRead = null)
+    {
+        var orders = new InterleavedOrderRepository(context, afterOrderRead);
         var parts = new PartRepository(context);
         var workshopServices = new WorkshopServiceRepository(context);
-        var update = new UpdateServiceOrderUseCase(
+        return new UpdateServiceOrderUseCase(
             orders,
             parts,
             workshopServices,
@@ -110,19 +152,14 @@ public sealed class BudgetDecisionTransactionTests : IAsyncLifetime
                 new CountingEmailSender(),
                 NullLogger<ServiceOrderStatusNotifier>.Instance),
             new UnitOfWork(context));
-
-        await Assert.ThrowsAsync<ConflictException>(() => update.ExecuteAsync(
-            new UpdateServiceOrderRequest(_orderId, Parts: [new AddPartToServiceOrderRequest(_partId, UsedQuantity + 3)]),
-            CancellationToken.None));
-
-        await AssertStateAsync(ServiceOrderStatus.InExecution, true, StockQuantity, expectedHistory: 1);
     }
 
     private async Task<CountingEmailSender> DecideAsync(
         bool approved,
         CountingEmailSender? sender = null,
         bool failBudgetUpdate = false,
-        Func<Task>? afterOrderRead = null)
+        Func<Task>? afterOrderRead = null,
+        Func<Task>? afterBudgetRead = null)
     {
         sender ??= new CountingEmailSender();
         await using var context = CreateContext();
@@ -142,6 +179,11 @@ public sealed class BudgetDecisionTransactionTests : IAsyncLifetime
                 orders, history, setBudgetApproval, new StockPartRepository(context), notifier, unitOfWork));
 
         var budget = await new GetBudgetByIdUseCase(budgets).GetByIdAsync(_budgetId, CancellationToken.None);
+        if (afterBudgetRead is not null)
+        {
+            await afterBudgetRead();
+        }
+
         await decideBudget.ExecuteAsync(budget!, approved, CancellationToken.None);
         return sender;
     }
@@ -183,6 +225,7 @@ public sealed class BudgetDecisionTransactionTests : IAsyncLifetime
         _orderId = order.Id;
         _budgetId = budgetId;
         _partId = part.Id;
+        _workshopServiceId = workshopService.Id;
     }
 
     private sealed class InterleavedOrderRepository(AppDbContext context, Func<Task>? afterRead) : IServiceOrderRepository
@@ -234,8 +277,11 @@ public sealed class BudgetDecisionTransactionTests : IAsyncLifetime
         public Task<Budget?> GetByIdAsync(Guid id, CancellationToken cancellationToken) =>
             _inner.GetByIdAsync(id, cancellationToken);
 
-        public Task<Budget?> GetByServiceOrderIdAsync(Guid serviceOrderId, CancellationToken cancellationToken) =>
-            context.Budgets.SingleOrDefaultAsync(budget => budget.ServiceOrderId == serviceOrderId, cancellationToken);
+        public async Task<Budget?> GetByServiceOrderIdAsync(Guid serviceOrderId, CancellationToken cancellationToken) =>
+            (await context.Budgets
+                .Where(budget => budget.ServiceOrderId == serviceOrderId)
+                .ToListAsync(cancellationToken))
+            .MaxBy(budget => budget.CreatedAt);
 
         public Task AddAsync(Budget budget, CancellationToken cancellationToken) => _inner.AddAsync(budget, cancellationToken);
 

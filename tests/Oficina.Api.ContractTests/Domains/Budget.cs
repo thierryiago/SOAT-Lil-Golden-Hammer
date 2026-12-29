@@ -483,7 +483,7 @@ public sealed class BudgetTests(OficinaApiFactory factory, ITestOutputHelper out
         var sentEmail = OficinaApiFactory.FakeEmailTransport.SentEmails
             .SingleOrDefault(email => email.Recipient == customerEmail && email.Subject.Contains("Orçamento aguardando aprovação"));
         Assert.NotNull(sentEmail);
-        var budgetIdMatch = Regex.Match(sentEmail!.Body, @"/api/v1/budgets/([0-9a-fA-F-]{36})/approve");
+        var budgetIdMatch = Regex.Match(sentEmail!.Body, @"/budget-decision/index\.html\?budgetId=([0-9a-fA-F-]{36})");
         Assert.True(budgetIdMatch.Success);
 
         return (serviceOrder, Guid.Parse(budgetIdMatch.Groups[1].Value));

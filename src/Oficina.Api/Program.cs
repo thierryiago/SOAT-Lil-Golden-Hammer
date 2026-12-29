@@ -120,6 +120,7 @@ if (app.Configuration.GetValue("HttpsRedirection:Enabled", true))
 {
     app.UseHttpsRedirection();
 }
+app.UseStaticFiles();
 app.UseAuthentication();
 app.UseAuthorization();
 // /health e /health/live nao consultam dependencias; somente /health/ready verifica o Postgres.

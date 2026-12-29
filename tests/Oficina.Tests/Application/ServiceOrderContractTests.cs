@@ -878,7 +878,7 @@ public sealed partial class ServiceOrderContractTests
         Assert.Equal(typeof(Task<ServiceOrderDetailResponse>), execute.ReturnType);
         Assert.Equal(
             new[] { typeof(Guid), typeof(CancellationToken) },
-            execute.GetParameters().Select(parameter => parameter.ParameterType));
+            execute.GetParameters().Where(parameter => !parameter.IsOptional).Select(parameter => parameter.ParameterType));
     }
 
     [Theory]

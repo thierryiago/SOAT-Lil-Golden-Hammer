@@ -1,4 +1,5 @@
 using Oficina.Application.Budgets.UseCases;
+using Oficina.Application.Common;
 using static Oficina.Tests.Application.BudgetUseCaseTestFixture;
 
 namespace Oficina.Tests.Application;
@@ -74,6 +75,23 @@ public sealed class SetBudgetApprovalByServiceOrderUseCaseTests
             .SetApprovalByServiceOrderAsync(order.Id, requestedDecision, CancellationToken.None);
 
         Assert.Equal(previousDecision, budget.IsApproved);
+        Assert.Equal(0, budgets.UpdateCount);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SetApprovalByServiceOrderAsync_should_reject_a_budget_that_is_not_the_latest_version(bool isApproved)
+    {
+        var budgets = new FakeBudgetRepository();
+        var (order, part, workshopService) = CreateServiceOrderWithItems();
+        var latest = OpenBudget(order, part, workshopService);
+        await budgets.AddAsync(latest, CancellationToken.None);
+
+        await Assert.ThrowsAsync<ConflictException>(() => new SetBudgetApprovalByServiceOrderUseCase(budgets)
+            .SetApprovalByServiceOrderAsync(order.Id, isApproved, CancellationToken.None, expectedBudgetId: Guid.NewGuid()));
+
+        Assert.Null(latest.IsApproved);
         Assert.Equal(0, budgets.UpdateCount);
     }
 
