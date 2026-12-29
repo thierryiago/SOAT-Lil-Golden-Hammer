@@ -62,12 +62,12 @@ public sealed class CancelServiceOrderUseCase(
         var serviceOrder = await _serviceOrderRepository.GetByIdAsync(serviceOrderId, cancellationToken);
         if (serviceOrder is null)
         {
-            throw BusinessMetrics.MissingResource("Service Order was not found!");
+            throw new KeyNotFoundException("Service Order was not found!");
         }
 
         if (serviceOrder.Status != ServiceOrderStatus.AwaitingApproval)
         {
-            throw ServiceOrderTransitionRejection.Create(
+            throw new ServiceOrderValidationException(
                 $"Invalid service order for this action. Current status: {serviceOrder.Status?.ToString() ?? "None"}.");
         }
 

@@ -38,7 +38,7 @@ public sealed class UpdateServiceOrderUseCase(
             var serviceOrder = await _serviceOrderRepository.GetByIdAsync(request.ServiceOrderId, cancellationToken);
             if (serviceOrder is null)
             {
-                throw BusinessMetrics.MissingResource("Service Order was not found!");
+                throw new KeyNotFoundException("Service Order was not found!");
             }
             var hasItemChanges = HasItemChanges(serviceOrder, request);
             serviceOrder.ValidateUpdate(request.MechanicId, hasItemChanges);
@@ -47,7 +47,7 @@ public sealed class UpdateServiceOrderUseCase(
                 hasItemChanges &&
                 request.WorkshopServiceIds is { Count: 0 })
             {
-                throw ServiceOrderTransitionRejection.Create(
+                throw new ServiceOrderValidationException(
                     "The service order must have at least one workshop service for reapproval.");
             }
 
@@ -152,7 +152,7 @@ public sealed class UpdateServiceOrderUseCase(
             var part = await _parts.GetByIdAsync(item.PartId, cancellationToken);
             if (part is null)
             {
-                throw BusinessMetrics.MissingResource($"Part '{item.PartId}' was not found.");
+                throw new KeyNotFoundException($"Part '{item.PartId}' was not found.");
             }
 
             var serviceOrderPart = serviceOrder.Parts.FirstOrDefault(existing => existing.PartId == item.PartId);
@@ -187,7 +187,7 @@ public sealed class UpdateServiceOrderUseCase(
         foreach (var removedPart in serviceOrder.Parts.Where(part => !requestedPartIds.Contains(part.PartId)))
         {
             var stock = await _stocks.GetByPartIdAsync(removedPart.PartId, cancellationToken)
-                ?? throw BusinessMetrics.MissingResource(
+                ?? throw new KeyNotFoundException(
                     $"There is no stock registered for part '{removedPart.PartId}'.");
             touchedStocks[removedPart.PartId] = stock;
             stockDeltas[removedPart.PartId] = -removedPart.QuantityUsed;
@@ -232,7 +232,7 @@ public sealed class UpdateServiceOrderUseCase(
         stock = await _stocks.GetByPartIdAsync(part.Id, cancellationToken);
         if (stock is null)
         {
-            throw BusinessMetrics.MissingResource($"There is no stock registered for part '{part.Name}'.");
+            throw new KeyNotFoundException($"There is no stock registered for part '{part.Name}'.");
         }
 
         touchedStocks[part.Id] = stock;
@@ -254,7 +254,7 @@ public sealed class UpdateServiceOrderUseCase(
             var workshopService = await _workshopServices.GetByIdAsync(id, cancellationToken);
             if (workshopService is null)
             {
-                throw BusinessMetrics.MissingResource($"Workshop service '{id}' was not found.");
+                throw new KeyNotFoundException($"Workshop service '{id}' was not found.");
             }
 
             var serviceOrderWorkshop = serviceOrder.WorkshopServices

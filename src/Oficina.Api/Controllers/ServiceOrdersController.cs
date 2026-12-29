@@ -124,6 +124,7 @@ public sealed class ServiceOrdersController : ControllerBase
     [Authorize(Policy = AuthorizationPolicies.Admin)]
     [ProducesResponseType(typeof(ServiceOrderDetailResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Open(OpenServiceOrderRequest request, CancellationToken cancellationToken)
     {
         var serviceOrder = await _openServiceOrder.ExecuteAsync(request, cancellationToken);
@@ -134,6 +135,7 @@ public sealed class ServiceOrdersController : ControllerBase
     [Authorize(Policy = AuthorizationPolicies.Admin)]
     [ProducesResponseType(typeof(ServiceOrderDetailResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> OpenWithItems(
         OpenServiceOrderWithItemsRequest request,
@@ -147,6 +149,7 @@ public sealed class ServiceOrdersController : ControllerBase
     [Authorize(Policy = AuthorizationPolicies.Admin)]
     [ProducesResponseType(typeof(ServiceOrderDetailResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Update(UpdateServiceOrderRequest request, CancellationToken cancellationToken)
     {
@@ -158,6 +161,8 @@ public sealed class ServiceOrdersController : ControllerBase
     [Authorize(Policy = AuthorizationPolicies.Admin)]
     [ProducesResponseType(typeof(ServiceOrderDetailResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Approve(Guid id, CancellationToken cancellationToken)
     {
         var service = await _approveServiceOrder.ExecuteAsync(id, cancellationToken);
@@ -168,6 +173,8 @@ public sealed class ServiceOrdersController : ControllerBase
     [Authorize(Policy = AuthorizationPolicies.Admin)]
     [ProducesResponseType(typeof(ServiceOrderDetailResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Cancel(Guid id, CancellationToken cancellationToken)
     {
         var service = await _cancelServiceOrder.ExecuteAsync(id, cancellationToken);
@@ -178,6 +185,8 @@ public sealed class ServiceOrdersController : ControllerBase
     [Authorize(Policy = AuthorizationPolicies.Admin)]
     [ProducesResponseType(typeof(ServiceOrderDetailResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Finalize(Guid id, CancellationToken cancellationToken)
     {
         var service = await _finalizeServiceOrder.ExecuteAsync(id, cancellationToken);
@@ -188,6 +197,8 @@ public sealed class ServiceOrdersController : ControllerBase
     [Authorize(Policy = AuthorizationPolicies.Admin)]
     [ProducesResponseType(typeof(ServiceOrderDetailResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Deliver(Guid id, CancellationToken cancellationToken)
     {
         var service = await _deliverServiceOrder.ExecuteAsync(id, cancellationToken);

@@ -1,5 +1,5 @@
 using Microsoft.EntityFrameworkCore;
-using Oficina.Application.Metrics;
+using Oficina.Application.Common;
 using Oficina.Application.ServiceOrders;
 using Oficina.Domain.ServiceOrders;
 
@@ -90,8 +90,8 @@ public sealed class ServiceOrderRepository : IServiceOrderRepository
         }
         catch (DbUpdateConcurrencyException ex)
         {
-            throw BusinessMetrics.ConcurrencyConflict(
-                $"Concurrency conflict.\n{_appDbContext.ChangeTracker.DebugView.LongView}",
+            throw new ConflictException(
+                "A ordem de serviço foi alterada por outra operação. Recarregue e tente novamente.",
                 ex);
         }
     }

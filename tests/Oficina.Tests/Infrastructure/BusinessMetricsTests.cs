@@ -191,11 +191,11 @@ public sealed class BusinessMetricsTests
         var useCase = new FinalizeServiceOrderUseCase(new ServiceOrderRepository(context),
             new ServiceOrderHistoryRepository(context), null!);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => useCase.ExecuteAsync(order.Id, CancellationToken.None));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => useCase.ExecuteAsync(Guid.NewGuid(), CancellationToken.None));
+        await Assert.ThrowsAsync<ServiceOrderValidationException>(() => useCase.ExecuteAsync(order.Id, CancellationToken.None));
+        await Assert.ThrowsAsync<KeyNotFoundException>(() => useCase.ExecuteAsync(Guid.NewGuid(), CancellationToken.None));
 
         var points = capture.For(BusinessMetrics.ProcessingFailuresName);
-        Assert.Equal(new[] { "invalid_transition", "not_found" }, points.Select(point => point.Tags["reason"]));
+        Assert.Equal(new[] { "validation", "not_found" }, points.Select(point => point.Tags["reason"]));
         Assert.All(points, point =>
         {
             Assert.Equal("{failure}", point.Unit);

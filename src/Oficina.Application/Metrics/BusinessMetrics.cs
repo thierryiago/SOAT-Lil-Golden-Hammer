@@ -13,8 +13,6 @@ public static class BusinessMetrics
     public const string ProcessingFailuresName = "oficina.service_order.processing.failures";
     public const string IntegrationFailuresName = "oficina.integration.failures";
 
-    private const string MissingResourceKey = "Oficina.ServiceOrder.MissingResource";
-    private const string ConcurrencyConflictKey = "Oficina.ServiceOrder.ConcurrencyConflict";
     private static readonly Meter Meter = new(MeterName);
     private static readonly Counter<long> Created = Meter.CreateCounter<long>(CreatedName, "{order}", "Persisted service orders created");
     private static readonly Histogram<double> StatusDuration = Meter.CreateHistogram<double>(StatusDurationName, "s", "Time spent in a service order status");
@@ -56,33 +54,34 @@ public static class BusinessMetrics
         }
     }
 
-    public static InvalidOperationException MissingResource(string message)
+    private static string ProcessingFailureReason(Exception exception)
     {
-        var exception = new InvalidOperationException(message);
-        exception.Data[MissingResourceKey] = true;
-        return exception;
-    }
+        for (Exception? cause = exception; cause is not null; cause = cause.InnerException)
+        {
+            var reason = cause switch
+            {
+                ServiceOrderTransitionRejectedException => "invalid_transition",
+                KeyNotFoundException => "not_found",
+                InsufficientStockException => "insufficient_stock",
+                ConflictException => "conflict",
+                ServiceOrderValidationException => "validation",
+                _ => null
+            };
 
-    public static InvalidOperationException ConcurrencyConflict(string message, Exception cause)
-    {
-        var exception = new InvalidOperationException(message, cause);
-        exception.Data[ConcurrencyConflictKey] = true;
-        return exception;
-    }
+            if (reason is not null)
+            {
+                return reason;
+            }
+        }
 
-    private static string ProcessingFailureReason(Exception exception) => exception switch
-    {
-        _ when ServiceOrderTransitionRejection.IsRejection(exception) => "invalid_transition",
-        KeyNotFoundException => "not_found",
-        _ when exception.Data[MissingResourceKey] is true => "not_found",
-        InsufficientStockException => "insufficient_stock",
-        ConflictException => "conflict",
-        _ when exception.Data[ConcurrencyConflictKey] is true => "conflict",
-        ArgumentException => "validation",
-        TimeoutException or OperationCanceledException => "timeout",
-        InvalidOperationException => "invalid_operation",
-        _ => "unexpected"
-    };
+        return exception switch
+        {
+            ArgumentException => "validation",
+            TimeoutException or OperationCanceledException => "timeout",
+            InvalidOperationException => "invalid_operation",
+            _ => "unexpected"
+        };
+    }
 
     public static void RecordIntegrationFailure(string integration, string reason) =>
         IntegrationFailures.Add(1, new KeyValuePair<string, object?>("integration", integration),

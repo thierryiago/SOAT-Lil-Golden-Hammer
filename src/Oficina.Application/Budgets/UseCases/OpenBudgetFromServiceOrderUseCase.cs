@@ -1,4 +1,3 @@
-using Oficina.Application.Metrics;
 using Oficina.Application.Parts;
 using Oficina.Application.ServiceOrders;
 using Oficina.Application.WorkshopServices;
@@ -18,7 +17,7 @@ public sealed class OpenBudgetFromServiceOrderUseCase(
         CancellationToken cancellationToken)
     {
         var serviceOrder = await serviceOrders.GetByIdAsync(serviceOrderId, cancellationToken)
-            ?? throw BusinessMetrics.MissingResource("Service order was not found.");
+            ?? throw new KeyNotFoundException("Service order was not found.");
 
         var budgetId = Guid.NewGuid();
         var partIds = serviceOrder.Parts.Select(part => part.PartId).ToList();

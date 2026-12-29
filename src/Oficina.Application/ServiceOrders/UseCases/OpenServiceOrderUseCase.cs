@@ -24,11 +24,11 @@ public sealed class OpenServiceOrderUseCase(
         {
             var customer = await _customerRepository.GetByIdAsync(request.CustomerId, cancellationToken);
             if (customer is null)
-                throw BusinessMetrics.MissingResource("Customer was not found.");
+                throw new KeyNotFoundException("Customer was not found.");
 
             var vehicle = await _vehicleRepository.GetByIdAsync(request.VehicleId, cancellationToken);
             if (vehicle is null)
-                throw BusinessMetrics.MissingResource("Vehicle was not found.");
+                throw new KeyNotFoundException("Vehicle was not found.");
 
             var serviceOrder = ServiceOrder.Open(request.CustomerId, request.VehicleId, request.Description, (timeProvider ?? TimeProvider.System).GetUtcNow());
             await _serviceOrderRepository.AddAsync(serviceOrder, cancellationToken);

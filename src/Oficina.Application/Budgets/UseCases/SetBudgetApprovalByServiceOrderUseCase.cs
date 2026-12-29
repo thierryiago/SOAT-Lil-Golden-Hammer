@@ -1,4 +1,3 @@
-using Oficina.Application.Metrics;
 namespace Oficina.Application.Budgets.UseCases;
 
 public sealed class SetBudgetApprovalByServiceOrderUseCase(IBudgetRepository budgets)
@@ -9,7 +8,7 @@ public sealed class SetBudgetApprovalByServiceOrderUseCase(IBudgetRepository bud
         CancellationToken cancellationToken)
     {
         var budget = await budgets.GetByServiceOrderIdAsync(serviceOrderId, cancellationToken)
-            ?? throw BusinessMetrics.MissingResource("Budget was not found for the service order.");
+            ?? throw new KeyNotFoundException("Budget was not found for the service order.");
 
         if (budget.IsApproved.HasValue)
         {

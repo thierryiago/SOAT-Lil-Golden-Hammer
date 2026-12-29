@@ -179,7 +179,7 @@ public sealed class OpenServiceOrderWithItemsUseCase(
             var workshopService = await _workshopServices.GetByIdAsync(id, cancellationToken);
             if (workshopService is null)
             {
-                throw BusinessMetrics.MissingResource($"Workshop service '{id}' was not found.");
+                throw new KeyNotFoundException($"Workshop service '{id}' was not found.");
             }
 
             resolved.Add(workshopService);
@@ -207,7 +207,7 @@ public sealed class OpenServiceOrderWithItemsUseCase(
             var part = await _parts.GetByIdAsync(item.PartId, cancellationToken);
             if (part is null)
             {
-                throw BusinessMetrics.MissingResource($"Part '{item.PartId}' was not found.");
+                throw new KeyNotFoundException($"Part '{item.PartId}' was not found.");
             }
 
             resolved.Add((part, item.Quantity));
@@ -226,7 +226,7 @@ public sealed class OpenServiceOrderWithItemsUseCase(
             var stock = await _stocks.GetByPartIdAsync(part.Id, cancellationToken);
             if (stock is null)
             {
-                throw BusinessMetrics.MissingResource($"There is no stock registered for part '{part.Name}'.");
+                throw new KeyNotFoundException($"There is no stock registered for part '{part.Name}'.");
             }
 
             stock.EnsureCanReserve(quantity);

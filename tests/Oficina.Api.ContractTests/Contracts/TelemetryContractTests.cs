@@ -109,7 +109,7 @@ public sealed class TelemetryContractTests
         Assert.Equal(300d, Assert.Single(durations, point => (string?)point.Tags["status"] == "Finalized").Value);
         Assert.All(durations, point => Assert.Equal("s", point.Unit));
         var processing = Assert.Single(points, point => point.Name == BusinessMetrics.ProcessingFailuresName);
-        Assert.Equal("invalid_transition", processing.Tags["reason"]);
+        Assert.Equal("validation", processing.Tags["reason"]);
         Assert.Equal("FinalizeServiceOrderUseCase", processing.Tags["use_case"]);
         var integration = Assert.Single(points, point => point.Name == BusinessMetrics.IntegrationFailuresName);
         Assert.Equal("webhook", integration.Tags["integration"]);

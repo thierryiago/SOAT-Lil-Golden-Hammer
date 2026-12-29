@@ -181,7 +181,7 @@ public sealed class TelemetryTests
             BusinessMetrics.Record(new ServiceOrderStatusChanged(id, ServiceOrderStatus.InDiagnosis,
                 ServiceOrderStatus.AwaitingApproval, now.AddMinutes(-2), now));
             await Assert.ThrowsAsync<InvalidOperationException>(() => BusinessMetrics.TrackProcessingAsync(
-                "UpdateServiceOrderUseCase", () => Task.FromException<int>(ServiceOrderTransitionRejection.Create("private detail")), CancellationToken.None));
+                "UpdateServiceOrderUseCase", () => Task.FromException<int>(new InvalidOperationException("operation failed", new ServiceOrderTransitionRejectedException("private detail"))), CancellationToken.None));
             BusinessMetrics.RecordIntegrationFailure("smtp", "smtp_error");
 
             Assert.True(traces.ForceFlush());

@@ -166,7 +166,7 @@ Os contadores refletem as operações observadas e exportadas pela API a partir 
 
 ### Falhas
 
-`oficina.service_order.processing.failures` registra uma exceção propagada por execução dos casos de uso de OS, incluindo consultas, com o nome fixo da classe em `use_case`. Os motivos possíveis são `invalid_transition`, `not_found`, `insufficient_stock`, `conflict`, `validation`, `invalid_operation`, `timeout` e `unexpected`. Uma rejeição de orçamento pelo cliente é uma transição válida. Cancelamentos solicitados pelo cliente e resultados de busca normalmente vazios ficam fora do contador.
+`oficina.service_order.processing.failures` registra uma exceção propagada por execução dos casos de uso de OS, incluindo consultas, com o nome fixo da classe em `use_case`. Os motivos possíveis são `invalid_transition`, `not_found`, `insufficient_stock`, `conflict`, `validation`, `invalid_operation`, `timeout` e `unexpected`. O motivo `invalid_transition` identifica rejeições de mudança de status no domínio. Regras de edição e pré-condições dos casos de uso registram `validation` (HTTP 400). Recursos ausentes registram `not_found` (HTTP 404), e conflitos de concorrência registram `conflict` (HTTP 409). Uma rejeição de orçamento pelo cliente é uma transição válida. Cancelamentos solicitados pelo cliente e resultados de busca normalmente vazios ficam fora do contador.
 
 `oficina.integration.failures` registra cada tentativa malsucedida de integração externa. Um erro de integração que interrompa um caso de uso pode aparecer nos dois contadores, cada um descrevendo sua própria operação. Falhas SMTP tratadas pelo fluxo de notificação permanecem visíveis no contador de integração.
 

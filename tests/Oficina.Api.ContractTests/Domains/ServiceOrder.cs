@@ -441,7 +441,7 @@ public sealed class ServiceOrderTests(OficinaApiFactory factory, ITestOutputHelp
     }
 
     [Fact]
-    public async Task Update_should_block_adding_new_part_while_InExecution()
+    public async Task Update_should_return_not_found_for_unknown_part_while_InExecution()
     {
         var ctx = await ReachInExecutionAsync();
 
@@ -452,7 +452,7 @@ public sealed class ServiceOrderTests(OficinaApiFactory factory, ITestOutputHelp
         });
         Log("Attach a new part after the order is already InExecution", "PUT /service-orders", response.StatusCode);
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
     // =====================================================================================

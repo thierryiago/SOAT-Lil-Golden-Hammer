@@ -49,7 +49,7 @@ public sealed class SetBudgetApprovalByServiceOrderUseCaseTests
         var budgets = new FakeBudgetRepository();
         var useCase = new SetBudgetApprovalByServiceOrderUseCase(budgets);
 
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        var exception = await Assert.ThrowsAsync<KeyNotFoundException>(() =>
             useCase.SetApprovalByServiceOrderAsync(Guid.NewGuid(), true, CancellationToken.None));
 
         Assert.Equal("Budget was not found for the service order.", exception.Message);

@@ -181,12 +181,12 @@ public sealed class ServiceOrder
     {
         if (Status == ServiceOrderStatus.Delivered)
         {
-            throw ServiceOrderTransitionRejection.Create("A delivered service order cannot be changed.");
+            throw new ServiceOrderTransitionRejectedException("A delivered service order cannot be changed.");
         }
 
         if (Status == ServiceOrderStatus.Rejected)
         {
-            throw ServiceOrderTransitionRejection.Create("A rejected service order cannot be changed.");
+            throw new ServiceOrderTransitionRejectedException("A rejected service order cannot be changed.");
         }
 
         var now = (occurredAt ?? DateTimeOffset.UtcNow).ToUniversalTime();
@@ -208,23 +208,13 @@ public sealed class ServiceOrder
         Deliver(delivered, now);
     }
 
-    private void EnsureNotTerminal()
+    private string? TerminalStatusMessage() => Status switch
     {
-        if (Status == ServiceOrderStatus.Finalized)
-        {
-            throw ServiceOrderTransitionRejection.Create("A finalized service order cannot be changed.");
-        }
-
-        if (Status == ServiceOrderStatus.Delivered)
-        {
-            throw ServiceOrderTransitionRejection.Create("A delivered service order cannot be changed.");
-        }
-
-        if (Status == ServiceOrderStatus.Rejected)
-        {
-            throw ServiceOrderTransitionRejection.Create("A rejected service order cannot be changed.");
-        }
-    }
+        ServiceOrderStatus.Finalized => "A finalized service order cannot be changed.",
+        ServiceOrderStatus.Delivered => "A delivered service order cannot be changed.",
+        ServiceOrderStatus.Rejected => "A rejected service order cannot be changed.",
+        _ => null
+    };
 
     private bool Receive(DateTimeOffset occurredAt)
     {
@@ -297,7 +287,10 @@ public sealed class ServiceOrder
         Guid? newMechanicId,
         bool hasItemChanges)
     {
-        EnsureNotTerminal();
+        if (TerminalStatusMessage() is { } message)
+        {
+            throw new ServiceOrderValidationException(message);
+        }
 
         if (Status is
             ServiceOrderStatus.InDiagnosis or
@@ -306,7 +299,7 @@ public sealed class ServiceOrder
         {
             if (newMechanicId is not null && newMechanicId != MechanicId)
             {
-                throw ServiceOrderTransitionRejection.Create(
+                throw new ServiceOrderValidationException(
                     "The mechanic cannot be removed or changed at this stage.");
             }
         }
@@ -314,7 +307,7 @@ public sealed class ServiceOrder
         if (hasItemChanges &&
             Status is null or ServiceOrderStatus.Created or ServiceOrderStatus.Received)
         {
-            throw ServiceOrderTransitionRejection.Create(
+            throw new ServiceOrderValidationException(
                 "Services and parts cannot be added at this stage.");
         }
     }
@@ -323,13 +316,13 @@ public sealed class ServiceOrder
     {
         if (Status != ServiceOrderStatus.Created)
         {
-            throw ServiceOrderTransitionRejection.Create(
+            throw new ServiceOrderTransitionRejectedException(
                 "Only a newly created service order can be submitted for approval on opening.");
         }
 
         if (WorkshopServices.Count == 0)
         {
-            throw ServiceOrderTransitionRejection.Create(
+            throw new ServiceOrderValidationException(
                 "The service order must have at least one workshop service to be submitted for approval.");
         }
 
@@ -345,7 +338,10 @@ public sealed class ServiceOrder
 
     public void RequestReapproval(bool hasItemChanges, DateTimeOffset? occurredAt = null)
     {
-        EnsureNotTerminal();
+        if (TerminalStatusMessage() is { } message)
+        {
+            throw new ServiceOrderTransitionRejectedException(message);
+        }
 
         if (!hasItemChanges)
         {
@@ -354,13 +350,13 @@ public sealed class ServiceOrder
 
         if (Status != ServiceOrderStatus.InExecution)
         {
-            throw ServiceOrderTransitionRejection.Create(
+            throw new ServiceOrderTransitionRejectedException(
                 "Only a service order in execution can be submitted for reapproval.");
         }
 
         if (WorkshopServices.Count == 0)
         {
-            throw ServiceOrderTransitionRejection.Create(
+            throw new ServiceOrderValidationException(
                 "The service order must have at least one workshop service for reapproval.");
         }
 
