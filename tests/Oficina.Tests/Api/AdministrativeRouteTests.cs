@@ -21,7 +21,8 @@ public sealed class AdministrativeRouteTests
         { typeof(ServiceOrdersController), "api/v1/service-orders" },
         { typeof(ServiceOrderHistoriesController), "api/v1/service-order-history" },
         { typeof(SchedulesController), "api/v1/schedules" },
-        { typeof(BudgetsController), "api/v1/budgets" }
+        { typeof(BudgetsController), "api/v1/budgets" },
+        { typeof(NotificationsController), "api/v1/notifications" }
     };
 
     [Theory]
@@ -52,13 +53,10 @@ public sealed class AdministrativeRouteTests
             var key = $"{controllerType.Name}.{action.Name}";
             var policies = classPolicies.Concat(Policies(action)).ToArray();
 
+            Assert.Empty(action.GetCustomAttributes(typeof(AllowAnonymousAttribute), true));
             if (CustomerActions.Contains(key))
             {
                 Assert.Equal([AuthorizationPolicies.AdminOrCustomer], policies);
-            }
-            else if (AnonymousActions.Contains(key))
-            {
-                Assert.NotEmpty(action.GetCustomAttributes(typeof(AllowAnonymousAttribute), true));
             }
             else
             {
@@ -68,26 +66,24 @@ public sealed class AdministrativeRouteTests
     }
 
     [Fact]
-    public void Customer_and_anonymous_actions_should_exist()
+    public void Customer_actions_should_exist()
     {
         var actions = VersionedControllers
             .Select(row => (Type)row[0])
             .SelectMany(controller => Actions(controller).Select(action => $"{controller.Name}.{action.Name}"))
             .ToHashSet();
 
-        Assert.Subset(actions, CustomerActions.Concat(AnonymousActions).ToHashSet());
+        Assert.Subset(actions, CustomerActions.ToHashSet());
     }
 
     private static readonly string[] CustomerActions =
     [
         $"{nameof(CustomersController)}.{nameof(CustomersController.GetById)}",
-        $"{nameof(ServiceOrdersController)}.{nameof(ServiceOrdersController.GetById)}"
-    ];
-
-    private static readonly string[] AnonymousActions =
-    [
+        $"{nameof(ServiceOrdersController)}.{nameof(ServiceOrdersController.GetById)}",
         $"{nameof(ServiceOrdersController)}.{nameof(ServiceOrdersController.Track)}",
-        $"{nameof(ServiceOrdersController)}.{nameof(ServiceOrdersController.TrackByDocument)}"
+        $"{nameof(ServiceOrdersController)}.{nameof(ServiceOrdersController.TrackByDocument)}",
+        $"{nameof(BudgetsController)}.{nameof(BudgetsController.Approve)}",
+        $"{nameof(BudgetsController)}.{nameof(BudgetsController.Reject)}"
     ];
 
     private static IEnumerable<MethodInfo> Actions(Type controllerType) =>

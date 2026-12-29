@@ -82,17 +82,8 @@ public sealed class ServiceOrderRepository : IServiceOrderRepository
             _appDbContext.Add(workshopService);
         }
 
-        try
-        {
-            _appDbContext.ServiceOrders.Update(serviceOrder);
-            await _appDbContext.SaveChangesAsync(cancellationToken);
-        }
-        catch (DbUpdateConcurrencyException ex)
-        {
-            throw new InvalidOperationException(
-                $"Concurrency conflict.\n{_appDbContext.ChangeTracker.DebugView.LongView}",
-                ex);
-        }
+        _appDbContext.ServiceOrders.Update(serviceOrder);
+        await _appDbContext.SaveChangesAsync(cancellationToken);
     }
 
 

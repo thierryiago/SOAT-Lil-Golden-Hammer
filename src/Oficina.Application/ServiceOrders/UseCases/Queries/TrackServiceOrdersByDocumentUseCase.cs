@@ -22,7 +22,14 @@ public sealed class TrackServiceOrdersByDocumentUseCase(
             return [];
         }
 
-        var orders = await _serviceOrderRepository.ListByCustomerAsync(customer.Id, cancellationToken);
+        return await ExecuteForCustomerAsync(customer.Id, cancellationToken);
+    }
+
+    public async Task<IReadOnlyCollection<ServiceOrderTrackingSummaryResponse>> ExecuteForCustomerAsync(
+        Guid customerId,
+        CancellationToken cancellationToken)
+    {
+        var orders = await _serviceOrderRepository.ListByCustomerAsync(customerId, cancellationToken);
         return [.. orders
             .OrderByDescending(order => order.CreatedAt)
             .Select(order => new ServiceOrderTrackingSummaryResponse(

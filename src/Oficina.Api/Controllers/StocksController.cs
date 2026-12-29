@@ -57,6 +57,7 @@ public sealed class StocksController : ControllerBase
     [HttpPut("stocks-part/{partId:guid}/entries", Name = "EntryStock")]
     [ProducesResponseType(typeof(StockResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Entry(
         Guid partId,
         [FromBody] StockMovementRequest request,
@@ -82,6 +83,7 @@ public sealed class StocksController : ControllerBase
     [HttpPut("stocks-part/{partId:guid}/adjustments", Name = "AdjustStock")]
     [ProducesResponseType(typeof(StockResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Adjust(
         Guid partId,
         [FromBody] StockMovementRequest request,

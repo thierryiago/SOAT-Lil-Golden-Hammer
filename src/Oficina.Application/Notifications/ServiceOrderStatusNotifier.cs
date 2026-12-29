@@ -35,7 +35,7 @@ public sealed class ServiceOrderStatusNotifier(
             switch (order.Status)
             {
                 case ServiceOrderStatus.AwaitingApproval:
-                    await sender.SendBudgetAwaitingApprovalAsync(customer.Name, customer.Email,
+                    await sender.SendBudgetAwaitingApprovalAsync(customer.Name, customer.Email, customer.Document,
                         budget ?? throw new InvalidOperationException("Notification budget is missing."),
                         cancellationToken, context);
                     break;

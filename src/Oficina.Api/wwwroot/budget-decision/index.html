@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none';">
+  <title>Aprovar ou recusar o orçamento</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="budget-decision.css">
+</head>
+<body>
+  <main>
+    <h1>Aprovar ou recusar o orçamento</h1>
+    <p>Orçamento: <strong id="budget-id"></strong></p>
+    <p>Os itens e o valor estão no e-mail que você recebeu. Informe o seu CPF para registrar a decisão.</p>
+    <form id="decision-form">
+      <label for="cpf">CPF</label>
+      <input id="cpf" name="cpf" inputmode="numeric" autocomplete="off" maxlength="14" required>
+      <div class="actions">
+        <button type="submit" value="approve">Aprovar</button>
+        <button type="submit" value="reject" class="secondary">Recusar</button>
+      </div>
+    </form>
+    <p id="message" role="status" aria-live="polite"></p>
+    <noscript><p>Ative o JavaScript do navegador ou entre em contato com a oficina.</p></noscript>
+  </main>
+  <script src="budget-decision.js"></script>
+</body>
+</html>

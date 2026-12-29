@@ -13,22 +13,22 @@ public sealed class AppOptionsValidator : IValidateOptions<AppOptions>
             (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) ||
             string.IsNullOrWhiteSpace(uri.Host) ||
             uri.UserInfo.Length != 0 ||
-            uri.AbsolutePath != "/" ||
             uri.Query.Length != 0 ||
             uri.Fragment.Length != 0 ||
-            HasPathBeyondOptionalTrailingSlash(value))
+            !HasCanonicalPath(value, uri))
         {
             return ValidateOptionsResult.Fail(
-                "App:PublicBaseUrl must be an HTTP(S) origin without a path, query, or fragment.");
+                "App:PublicBaseUrl must be an HTTP(S) URL with an optional path and without credentials, query, or fragment.");
         }
 
         return ValidateOptionsResult.Success;
     }
 
-    private static bool HasPathBeyondOptionalTrailingSlash(string value)
+    private static bool HasCanonicalPath(string value, Uri uri)
     {
         var authorityStart = value.IndexOf("://", StringComparison.Ordinal) + 3;
         var suffixStart = value.IndexOfAny(['/', '?', '#', '\\'], authorityStart);
-        return suffixStart >= 0 && value[suffixStart..] != "/";
+        var path = suffixStart < 0 ? "/" : value[suffixStart..];
+        return path == uri.AbsolutePath && !path.Contains("//", StringComparison.Ordinal);
     }
 }

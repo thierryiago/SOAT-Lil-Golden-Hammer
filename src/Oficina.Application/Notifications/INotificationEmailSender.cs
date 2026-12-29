@@ -11,6 +11,7 @@ public interface INotificationEmailSender
     Task SendBudgetAwaitingApprovalAsync(
         string customerName,
         string customerEmail,
+        string customerDocument,
         BudgetResponse budget,
         CancellationToken cancellationToken, ServiceOrderStatusEmail? context = null);
 

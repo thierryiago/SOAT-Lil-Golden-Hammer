@@ -43,6 +43,7 @@ public static class DependencyInjection
         services.AddScoped<IServiceOrderHistoryRepository, ServiceOrderHistoryRepository>();
         services.AddScoped<IMetricExecutionTimeRepository, MetricExecutionTimeRepository>();
         services.AddScoped<IBudgetRepository, BudgetRepository>();
+        services.AddScoped<IUnitOfWork, UnitOfWork>();
         services.Configure<SmtpOptions>(configuration.GetSection(SmtpOptions.SectionName));
         services.AddSingleton<IValidateOptions<AppOptions>, AppOptionsValidator>();
         services.AddOptions<AppOptions>()
