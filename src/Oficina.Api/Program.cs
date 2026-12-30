@@ -30,6 +30,11 @@ builder.Services.AddSingleton<IValidateOptions<JwtOptions>, JwtOptionsValidator>
 builder.Services.AddOptions<JwtOptions>()
     .BindConfiguration(JwtOptions.SectionName)
     .ValidateOnStart();
+builder.Services.AddSingleton<IValidateOptions<AdminClientOptions>, AdminClientOptionsValidator>();
+builder.Services.AddOptions<AdminClientOptions>()
+    .BindConfiguration(AdminClientOptions.SectionName)
+    .ValidateOnStart();
+builder.Services.AddSingleton<AdminClientCredentials>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<IAccessTokenGenerator, JwtAccessTokenGenerator>();
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer();

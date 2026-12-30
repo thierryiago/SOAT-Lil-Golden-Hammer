@@ -6,8 +6,8 @@
 // setup_data. O pod do Job some ao terminar, então o relatório sai pelo stdout, em base64, entre marcadores;
 // k8s/e2e/run-e2e.ps1 extrai e grava os arquivos.
 //
-// Variáveis (-e CHAVE=valor): BASE_URL, MAILPIT_URL, API_IMAGE e RUN_URL (os dois últimos só aparecem
-// no cabeçalho do relatório).
+// Variáveis (-e CHAVE=valor): BASE_URL, MAILPIT_URL, ADMIN_CLIENT_ID, ADMIN_CLIENT_SECRET, API_IMAGE e
+// RUN_URL (os dois últimos só aparecem no cabeçalho do relatório).
 import http from 'k6/http';
 import { check, sleep } from 'k6';
 import encoding from 'k6/encoding';
@@ -47,7 +47,7 @@ function generateMercosulPlate() {
 }
 
 function maskSecrets(text) {
-  return text.replace(/("accessToken"\s*:\s*")[^"]+"/g, '$1***"');
+  return text.replace(/("(?:accessToken|clientSecret)"\s*:\s*")(?:\\.|[^"\\])+"/g, '$1***"');
 }
 
 function formatBody(body) {
@@ -158,6 +158,7 @@ function runFlow(flow) {
   const token = flow.call({
     group: 'Autenticação', name: 'Emitir token técnico', method: 'POST', path: '/api/v1/auth/token',
     expectedStatus: 200, anonymous: true,
+    body: { clientId: __ENV.ADMIN_CLIENT_ID, clientSecret: __ENV.ADMIN_CLIENT_SECRET },
     validate: (json) => (json && json.accessToken ? null : 'accessToken ausente'),
   });
   if (!token) return;

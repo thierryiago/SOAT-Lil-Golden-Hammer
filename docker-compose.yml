@@ -56,6 +56,7 @@ services:
       <<: *database-connection
       ASPNETCORE_ENVIRONMENT: Development
       Jwt__SigningKey: ${Jwt__SigningKey:?}
+      AdminClient__ClientSecret: ${AdminClient__ClientSecret:?}
       App__PublicBaseUrl: ${App__PublicBaseUrl:?}
       Smtp__Host: mailpit
       Smtp__Port: 1025

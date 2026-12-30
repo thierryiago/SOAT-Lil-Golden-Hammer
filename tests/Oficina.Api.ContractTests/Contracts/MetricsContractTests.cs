@@ -20,7 +20,7 @@ public sealed class MetricsContractTests(OficinaApiFactory factory) : IClassFixt
     [Fact]
     public async Task Workshop_service_execution_time_should_be_available_under_v1_metrics_route()
     {
-        var tokenResponse = await _client.PostAsync("/api/v1/auth/token", content: null);
+        var tokenResponse = await _client.RequestAdminTokenAsync();
         var token = await tokenResponse.Content.ReadFromJsonAsync<AccessTokenResponse>();
         _client.DefaultRequestHeaders.Authorization =
             new AuthenticationHeaderValue("Bearer", token!.AccessToken);
@@ -41,7 +41,7 @@ public sealed class MetricsContractTests(OficinaApiFactory factory) : IClassFixt
     [Fact]
     public async Task Workshop_service_execution_time_should_reflect_a_real_delivered_order()
     {
-        var tokenResponse = await _client.PostAsync("/api/v1/auth/token", content: null);
+        var tokenResponse = await _client.RequestAdminTokenAsync();
         var token = await tokenResponse.Content.ReadFromJsonAsync<AccessTokenResponse>();
         _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token!.AccessToken);
 

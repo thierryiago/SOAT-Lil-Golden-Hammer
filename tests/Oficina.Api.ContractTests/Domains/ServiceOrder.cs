@@ -40,7 +40,7 @@ public sealed class ServiceOrderTests(OficinaApiFactory factory, ITestOutputHelp
     [Fact]
     public async Task Service_order_should_return_200_or_201_and_walk_through_every_status_via_http()
     {
-        var tokenResponse = await _client.PostAsync("/api/v1/auth/token", content: null);
+        var tokenResponse = await _client.RequestAdminTokenAsync();
         Assert.Equal(HttpStatusCode.OK, tokenResponse.StatusCode);
         Log("Setup", "Issue JWT token", tokenResponse.StatusCode);
         var accessToken = (await tokenResponse.Content.ReadFromJsonAsync<AccessTokenResponse>())!.AccessToken;
@@ -843,7 +843,7 @@ public sealed class ServiceOrderTests(OficinaApiFactory factory, ITestOutputHelp
             return;
         }
 
-        var tokenResponse = await _client.PostAsync("/api/v1/auth/token", content: null);
+        var tokenResponse = await _client.RequestAdminTokenAsync();
         var accessToken = (await tokenResponse.Content.ReadFromJsonAsync<AccessTokenResponse>())!.AccessToken;
         _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
     }

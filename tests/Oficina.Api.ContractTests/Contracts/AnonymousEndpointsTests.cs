@@ -75,18 +75,18 @@ public sealed class AnonymousEndpointsTests(OficinaApiFactory factory, ITestOutp
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
-    // Item 5 - the token issued by the anonymous /auth/token endpoint (no credentials yet, see
-    // AUTH-3) carries role=admin and can perform any administrative operation, including a
+    // Item 5 - the token issued by /auth/token to the technical client carries role=admin
+    // and can perform any administrative operation, including a
     // destructive one.
     [Fact]
     public async Task Technical_token_should_be_able_to_perform_any_administrative_operation()
     {
         using var client = factory.CreateClient();
 
-        var tokenResponse = await client.PostAsync("/api/v1/auth/token", content: null);
+        var tokenResponse = await client.RequestAdminTokenAsync();
         var accessToken = (await tokenResponse.Content.ReadFromJsonAsync<AccessTokenResponse>())!.AccessToken;
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
-        Log("Issue technical token (no credentials required, role=admin)", tokenResponse);
+        Log("Issue technical token (admin client credentials, role=admin)", tokenResponse);
 
         // Opening a service order, deleting a customer, adjusting stock... any administrative
         // action is reachable with the exact same token. Here: create then delete a mechanic.

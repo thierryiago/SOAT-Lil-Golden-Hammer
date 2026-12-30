@@ -248,7 +248,7 @@ Casos específicos:
 
 Sobem a aplicação inteira via `WebApplicationFactory<Program>` (`OficinaApiFactory`), com banco EF Core InMemory e JWT de teste — validam o comportamento real de HTTP, roteamento, autenticação e OpenAPI.
 
-- **`TokenEndpointTests`**: `POST /api/v1/auth/token` emite um JWT básico sem exigir credenciais (issuer/audience/subject corretos, sem claims de role).
+- **`TokenEndpointTests`**: `POST /api/v1/auth/token` emite um JWT com `role=admin` para a credencial do cliente técnico (issuer/audience/subject corretos) e responde 401 sem credencial válida.
 - **`JwtAuthenticationTests`**: rota administrativa sem token retorna 401; com token válido é alcançada; token inválido/malformado retorna 401; rotas de infraestrutura e de token seguem anônimas.
 - **`AdministrativeRoutesTests`**: recursos administrativos (`customers`, `vehicles`, `mechanics`, `workshop-services`, `parts`, `stocks`, `service-orders`, `service-order-history`) só existem sob `/api/v1/`; `/health` e `/swagger` continuam sem versionamento.
 - **`JwtOpenApiContractTests`** / **`OpenApiContractTests`**: o documento OpenAPI descreve segurança Bearer apenas nas operações protegidas, e publica só os paths/DTOs administrativos versionados.
@@ -260,7 +260,7 @@ Sobem a aplicação inteira via `WebApplicationFactory<Program>` (`OficinaApiFac
   - **Erro** — `POST /api/v1/notifications/email` sem token retorna 401 (só admin desde a AUTH-2, #170; antes era anônimo por decisão).
   - **Erro** — `GET /api/v1/metrics/workshop-service/execution-time` sem token retorna 401 (rota administrativa).
   - **Erro** — `GET /api/v1/schedules` sem token retorna 401 (rota administrativa).
-  - **Borda/Documentação** — não há RBAC: o mesmo token emitido por `POST /api/v1/auth/token` (sem credenciais, sem claims de role) cria **e** deleta um mecânico — qualquer token válido acessa qualquer rota administrativa. Guarda de regressão para o dia em que roles forem adicionadas.
+  - **Borda/Documentação** — o token do cliente técnico (`role=admin`), emitido por `POST /api/v1/auth/token`, cria **e** deleta um mecânico: ele alcança qualquer operação administrativa, inclusive as destrutivas. O token de cliente recebe 403 nessas rotas desde a AUTH-2 (#170).
 - **`Domains/ServiceOrder.cs` (`ServiceOrderTests`, 25 testes)**: cobre a máquina de estados da OS de ponta a ponta via HTTP (`Received=1, InDiagnosis=2, AwaitingApproval=3, InExecution=4, Finalized=5, Delivered=6, Rejected=7`, além do estado inicial `null`).
   - **Teste de ciclo completo**: cria cliente, veículo, mecânico e serviço de oficina, abre uma OS e percorre as 6 transições em sequência, conferindo o status code e o campo `status` de cada resposta — cobre "quero testar todos os status da OS numa passada só". Usa `ITestOutputHelper` para narrar cada etapa.
   - **Grupo A — um teste por status (8 testes, todos OK)**: confirma que cada status (`null`, `Received`, `InDiagnosis`, `AwaitingApproval`, `InExecution`, `Finalized`, `Delivered`, `Rejected`) é alcançado pela ação correta, isoladamente.

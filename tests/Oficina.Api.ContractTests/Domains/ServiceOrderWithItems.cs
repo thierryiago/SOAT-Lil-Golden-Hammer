@@ -366,7 +366,7 @@ public sealed class ServiceOrderWithItemsTests(OficinaApiFactory factory, ITestO
             return;
         }
 
-        var tokenResponse = await _client.PostAsync("/api/v1/auth/token", content: null);
+        var tokenResponse = await _client.RequestAdminTokenAsync();
         var accessToken = (await tokenResponse.Content.ReadFromJsonAsync<AccessTokenResponse>())!.AccessToken;
         _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
     }

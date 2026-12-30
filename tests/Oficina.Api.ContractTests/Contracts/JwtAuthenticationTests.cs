@@ -62,7 +62,7 @@ public sealed class JwtAuthenticationTests(OficinaApiFactory factory) : IClassFi
     public async Task Infrastructure_and_token_routes_should_remain_anonymous()
     {
         Assert.Equal(HttpStatusCode.OK, (await _client.GetAsync("/health")).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await _client.PostAsync("/api/v1/auth/token", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await _client.RequestAdminTokenAsync()).StatusCode);
     }
 
     [Theory]
