@@ -56,6 +56,8 @@ RelatorioHTML
 !/docs/Oficina-API.postman_collection.json
 !/docs/observability.md
 !/docs/diagramas/
+!/docs/rfc/
+!/docs/adr/
 /Claude outputs
 *.sh
 /estoque-arch-8.http
