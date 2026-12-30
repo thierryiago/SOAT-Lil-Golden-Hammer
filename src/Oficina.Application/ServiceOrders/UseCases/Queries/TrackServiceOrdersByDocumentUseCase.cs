@@ -1,3 +1,4 @@
+using Oficina.Application.Metrics;
 using Oficina.Application.Customers;
 using Oficina.Domain.Customers;
 
@@ -10,22 +11,29 @@ public sealed class TrackServiceOrdersByDocumentUseCase(
     private readonly IServiceOrderRepository _serviceOrderRepository = serviceOrders;
     private readonly ICustomerRepository _customerRepository = customers;
 
-    public async Task<IReadOnlyCollection<ServiceOrderTrackingSummaryResponse>> ExecuteAsync(
+    public Task<IReadOnlyCollection<ServiceOrderTrackingSummaryResponse>> ExecuteAsync(
         string document,
-        CancellationToken cancellationToken)
-    {
-        var customer = await _customerRepository.GetByDocumentAsync(
-            Customer.NormalizeDocument(document),
-            cancellationToken);
-        if (customer is null)
+        CancellationToken cancellationToken) =>
+        BusinessMetrics.TrackProcessingAsync<IReadOnlyCollection<ServiceOrderTrackingSummaryResponse>>(nameof(TrackServiceOrdersByDocumentUseCase), async () =>
         {
-            return [];
-        }
+            var customer = await _customerRepository.GetByDocumentAsync(
+                Customer.NormalizeDocument(document),
+                cancellationToken);
+            if (customer is null)
+            {
+                return [];
+            }
 
-        return await ExecuteForCustomerAsync(customer.Id, cancellationToken);
-    }
+            return await ListForCustomerAsync(customer.Id, cancellationToken);
+        }, cancellationToken);
 
-    public async Task<IReadOnlyCollection<ServiceOrderTrackingSummaryResponse>> ExecuteForCustomerAsync(
+    public Task<IReadOnlyCollection<ServiceOrderTrackingSummaryResponse>> ExecuteForCustomerAsync(
+        Guid customerId,
+        CancellationToken cancellationToken) =>
+        BusinessMetrics.TrackProcessingAsync(nameof(TrackServiceOrdersByDocumentUseCase),
+            () => ListForCustomerAsync(customerId, cancellationToken), cancellationToken);
+
+    private async Task<IReadOnlyCollection<ServiceOrderTrackingSummaryResponse>> ListForCustomerAsync(
         Guid customerId,
         CancellationToken cancellationToken)
     {

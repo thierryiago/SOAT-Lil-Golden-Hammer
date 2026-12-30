@@ -13,7 +13,7 @@ public sealed class OpenBudgetFromServiceOrderUseCaseTests
         var useCase = CreateUseCase(
             new FakeBudgetRepository(), new FakeServiceOrderRepository(), new FakePartRepository(), new FakeWorkshopServiceRepository());
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        await Assert.ThrowsAsync<KeyNotFoundException>(() =>
             useCase.OpenFromServiceOrderAsync(Guid.NewGuid(), CancellationToken.None));
     }
 

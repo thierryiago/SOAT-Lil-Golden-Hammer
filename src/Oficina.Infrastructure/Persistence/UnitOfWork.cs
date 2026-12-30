@@ -18,8 +18,17 @@ public sealed class UnitOfWork(AppDbContext appDbContext) : IUnitOfWork
         CancellationToken cancellationToken)
     {
         await using var transaction = await appDbContext.Database.BeginTransactionAsync(cancellationToken);
-        var result = await operation(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-        return result;
+        appDbContext.BufferTransactionEvents();
+        try
+        {
+            var result = await operation(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            appDbContext.PublishTransactionEvents();
+            return result;
+        }
+        finally
+        {
+            appDbContext.ClearTransactionEvents();
+        }
     }
 }

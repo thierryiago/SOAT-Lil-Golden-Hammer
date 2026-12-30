@@ -245,7 +245,7 @@ public sealed class ServiceOrderTests
         var serviceOrder = OpenAndAdvanceToFinalized();
         serviceOrder.UpdateStatus(delivered: true);
 
-        Assert.Throws<InvalidOperationException>(() => serviceOrder.UpdateStatus());
+        Assert.Throws<ServiceOrderTransitionRejectedException>(() => serviceOrder.UpdateStatus());
     }
 
     [Fact]
@@ -254,7 +254,7 @@ public sealed class ServiceOrderTests
         var serviceOrder = OpenAndAdvanceToAwaitingApproval();
         serviceOrder.UpdateStatus(clientApproved: false);
 
-        Assert.Throws<InvalidOperationException>(() => serviceOrder.UpdateStatus());
+        Assert.Throws<ServiceOrderTransitionRejectedException>(() => serviceOrder.UpdateStatus());
     }
 
     [Fact]
@@ -266,9 +266,9 @@ public sealed class ServiceOrderTests
         var rejected = OpenAndAdvanceToAwaitingApproval();
         rejected.UpdateStatus(clientApproved: false);
 
-        Assert.Throws<InvalidOperationException>(() => finalized.ValidateUpdate(finalized.MechanicId, hasItemChanges: false));
-        Assert.Throws<InvalidOperationException>(() => delivered.ValidateUpdate(delivered.MechanicId, hasItemChanges: false));
-        Assert.Throws<InvalidOperationException>(() => rejected.ValidateUpdate(rejected.MechanicId, hasItemChanges: false));
+        Assert.Throws<ServiceOrderValidationException>(() => finalized.ValidateUpdate(finalized.MechanicId, hasItemChanges: false));
+        Assert.Throws<ServiceOrderValidationException>(() => delivered.ValidateUpdate(delivered.MechanicId, hasItemChanges: false));
+        Assert.Throws<ServiceOrderValidationException>(() => rejected.ValidateUpdate(rejected.MechanicId, hasItemChanges: false));
     }
 
     [Fact]
@@ -276,7 +276,7 @@ public sealed class ServiceOrderTests
     {
         var serviceOrder = OpenAndAdvanceToInDiagnosis();
 
-        Assert.Throws<InvalidOperationException>(() =>
+        Assert.Throws<ServiceOrderValidationException>(() =>
             serviceOrder.ValidateUpdate(Guid.NewGuid(), hasItemChanges: false));
     }
 
@@ -285,7 +285,7 @@ public sealed class ServiceOrderTests
     {
         var serviceOrder = ServiceOrder.Open(Guid.NewGuid(), Guid.NewGuid(), "Initial description");
 
-        Assert.Throws<InvalidOperationException>(() =>
+        Assert.Throws<ServiceOrderValidationException>(() =>
             serviceOrder.ValidateUpdate(newMechanicId: null, hasItemChanges: true));
     }
 
@@ -321,7 +321,7 @@ public sealed class ServiceOrderTests
             parts: null,
             workshopServices: Array.Empty<ServiceOrderWorkshop>());
 
-        Assert.Throws<InvalidOperationException>(() =>
+        Assert.Throws<ServiceOrderValidationException>(() =>
             serviceOrder.RequestReapproval(hasItemChanges: true));
     }
 
@@ -366,8 +366,8 @@ public sealed class ServiceOrderTests
             visited);
 
         // Once delivered, nothing can move the order again - forward or backward.
-        Assert.Throws<InvalidOperationException>(() => serviceOrder.UpdateStatus(clientApproved: true));
-        Assert.Throws<InvalidOperationException>(() => serviceOrder.UpdateStatus(finalized: true));
+        Assert.Throws<ServiceOrderTransitionRejectedException>(() => serviceOrder.UpdateStatus(clientApproved: true));
+        Assert.Throws<ServiceOrderTransitionRejectedException>(() => serviceOrder.UpdateStatus(finalized: true));
         Assert.Equal(ServiceOrderStatus.Delivered, serviceOrder.Status);
     }
 

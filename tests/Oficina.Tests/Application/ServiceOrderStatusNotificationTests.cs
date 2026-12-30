@@ -152,7 +152,7 @@ public sealed partial class ServiceOrderContractTests
         var before = context.EmailSender.SendCount;
         await context.UpdateServiceOrder.ExecuteAsync(new UpdateServiceOrderRequest(context.ServiceOrderId,
             Description: "Descrição atualizada"), CancellationToken.None);
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        await Assert.ThrowsAsync<ServiceOrderValidationException>(() =>
             context.FinalizeServiceOrder.ExecuteAsync(context.ServiceOrderId, CancellationToken.None));
         context.Orders.PersistenceFailure = new InvalidOperationException("Persistence failed");
         await Assert.ThrowsAsync<InvalidOperationException>(() => context.UpdateServiceOrder.ExecuteAsync(

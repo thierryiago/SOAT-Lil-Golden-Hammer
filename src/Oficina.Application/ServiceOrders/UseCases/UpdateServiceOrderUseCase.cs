@@ -1,3 +1,4 @@
+using Oficina.Application.Metrics;
 using Oficina.Application.Budgets;
 using Oficina.Application.Budgets.UseCases;
 using Oficina.Application.Common;
@@ -21,7 +22,8 @@ public sealed class UpdateServiceOrderUseCase(
     IServiceOrderHistoryRepository history,
     OpenBudgetFromServiceOrderUseCase openBudget,
     ServiceOrderStatusNotifier notifier,
-    IUnitOfWork unitOfWork)
+    IUnitOfWork unitOfWork,
+    TimeProvider? timeProvider = null)
 {
     private readonly IServiceOrderRepository _serviceOrderRepository = serviceOrders;
     private readonly IPartRepository _parts = parts;
@@ -30,34 +32,35 @@ public sealed class UpdateServiceOrderUseCase(
     private readonly IServiceOrderHistoryRepository _history = history;
     private readonly OpenBudgetFromServiceOrderUseCase _openBudget = openBudget;
 
-    public async Task<ServiceOrderDetailResponse> ExecuteAsync(
+    public Task<ServiceOrderDetailResponse> ExecuteAsync(
         UpdateServiceOrderRequest request,
-        CancellationToken cancellationToken)
-    {
-        var serviceOrder = await _serviceOrderRepository.GetByIdAsync(request.ServiceOrderId, cancellationToken);
-        if (serviceOrder is null)
+        CancellationToken cancellationToken) =>
+        BusinessMetrics.TrackProcessingAsync<ServiceOrderDetailResponse>(nameof(UpdateServiceOrderUseCase), async () =>
         {
-            throw new InvalidOperationException("Service Order was not found!");
-        }
-        var hasItemChanges = HasItemChanges(serviceOrder, request);
-        serviceOrder.ValidateUpdate(request.MechanicId, hasItemChanges);
+            var serviceOrder = await _serviceOrderRepository.GetByIdAsync(request.ServiceOrderId, cancellationToken);
+            if (serviceOrder is null)
+            {
+                throw new KeyNotFoundException("Service Order was not found!");
+            }
+            var hasItemChanges = HasItemChanges(serviceOrder, request);
+            serviceOrder.ValidateUpdate(request.MechanicId, hasItemChanges);
 
-        if (serviceOrder.Status == ServiceOrderStatus.InExecution &&
-            hasItemChanges &&
-            request.WorkshopServiceIds is { Count: 0 })
-        {
-            throw new InvalidOperationException(
-                "The service order must have at least one workshop service for reapproval.");
-        }
+            if (serviceOrder.Status == ServiceOrderStatus.InExecution &&
+                hasItemChanges &&
+                request.WorkshopServiceIds is { Count: 0 })
+            {
+                throw new ServiceOrderValidationException(
+                    "The service order must have at least one workshop service for reapproval.");
+            }
 
-        var previousStatus = serviceOrder.Status;
-        BudgetResponse? budget = null;
-        await unitOfWork.ExecuteInTransactionAsync(
-            async token => budget = await ApplyUpdateAsync(serviceOrder, request, hasItemChanges, token),
-            cancellationToken);
-        await notifier.NotifyAsync(serviceOrder, previousStatus, cancellationToken, budget);
-        return ServiceOrderResponseMapper.MapDetail(serviceOrder);
-    }
+            var previousStatus = serviceOrder.Status;
+            BudgetResponse? budget = null;
+            await unitOfWork.ExecuteInTransactionAsync(
+                async token => budget = await ApplyUpdateAsync(serviceOrder, request, hasItemChanges, token),
+                cancellationToken);
+            await notifier.NotifyAsync(serviceOrder, previousStatus, cancellationToken, budget);
+            return ServiceOrderResponseMapper.MapDetail(serviceOrder);
+        }, cancellationToken);
 
     private async Task<BudgetResponse?> ApplyUpdateAsync(
         ServiceOrder serviceOrder,
@@ -92,11 +95,11 @@ public sealed class UpdateServiceOrderUseCase(
 
         if (previousStatus == ServiceOrderStatus.InExecution && hasItemChanges)
         {
-            serviceOrder.RequestReapproval(hasItemChanges);
+            serviceOrder.RequestReapproval(hasItemChanges, (timeProvider ?? TimeProvider.System).GetUtcNow());
         }
         else
         {
-            serviceOrder.UpdateStatus();
+            serviceOrder.UpdateStatus(occurredAt: (timeProvider ?? TimeProvider.System).GetUtcNow());
         }
 
         await _serviceOrderRepository.UpdateAsync(serviceOrder, newParts, newWorkshopServices, cancellationToken);
@@ -162,7 +165,7 @@ public sealed class UpdateServiceOrderUseCase(
             var part = await _parts.GetByIdAsync(item.PartId, cancellationToken);
             if (part is null)
             {
-                throw new InvalidOperationException($"Part '{item.PartId}' was not found.");
+                throw new KeyNotFoundException($"Part '{item.PartId}' was not found.");
             }
 
             var serviceOrderPart = serviceOrder.Parts.FirstOrDefault(existing => existing.PartId == item.PartId);
@@ -197,8 +200,7 @@ public sealed class UpdateServiceOrderUseCase(
         foreach (var removedPart in serviceOrder.Parts.Where(part => !requestedPartIds.Contains(part.PartId)))
         {
             var stock = await _stocks.GetByPartIdAsync(removedPart.PartId, cancellationToken)
-                ?? throw new InvalidOperationException(
-                    $"There is no stock registered for part '{removedPart.PartId}'.");
+                ?? throw new KeyNotFoundException($"There is no stock registered for part '{removedPart.PartId}'.");
             touchedStocks[removedPart.PartId] = stock;
             stockDeltas[removedPart.PartId] = -removedPart.QuantityUsed;
         }
@@ -242,7 +244,7 @@ public sealed class UpdateServiceOrderUseCase(
         stock = await _stocks.GetByPartIdAsync(part.Id, cancellationToken);
         if (stock is null)
         {
-            throw new InvalidOperationException($"There is no stock registered for part '{part.Name}'.");
+            throw new KeyNotFoundException($"There is no stock registered for part '{part.Name}'.");
         }
 
         touchedStocks[part.Id] = stock;
@@ -264,7 +266,7 @@ public sealed class UpdateServiceOrderUseCase(
             var workshopService = await _workshopServices.GetByIdAsync(id, cancellationToken);
             if (workshopService is null)
             {
-                throw new InvalidOperationException($"Workshop service '{id}' was not found.");
+                throw new KeyNotFoundException($"Workshop service '{id}' was not found.");
             }
 
             var serviceOrderWorkshop = serviceOrder.WorkshopServices

@@ -1,3 +1,4 @@
+using Oficina.Application.Metrics;
 using Oficina.Application.Budgets.UseCases;
 using Oficina.Application.Common;
 using Oficina.Application.Customers;
@@ -27,7 +28,8 @@ public sealed class OpenServiceOrderWithItemsUseCase(
     IServiceOrderHistoryRepository history,
     OpenBudgetFromServiceOrderUseCase openBudget,
     SendServiceOrderOpenedEmailUseCase sendOpenedEmail,
-    IUnitOfWork unitOfWork)
+    IUnitOfWork unitOfWork,
+    TimeProvider? timeProvider = null)
 {
     private readonly IServiceOrderRepository _serviceOrderRepository = serviceOrders;
     private readonly ICustomerRepository _customerRepository = customers;
@@ -39,63 +41,64 @@ public sealed class OpenServiceOrderWithItemsUseCase(
     private readonly OpenBudgetFromServiceOrderUseCase _openBudget = openBudget;
     private readonly SendServiceOrderOpenedEmailUseCase _sendOpenedEmail = sendOpenedEmail;
 
-    public async Task<ServiceOrderDetailResponse> ExecuteAsync(
+    public Task<ServiceOrderDetailResponse> ExecuteAsync(
         OpenServiceOrderWithItemsRequest request,
-        CancellationToken cancellationToken)
-    {
-        var (customer, isNewCustomer) = await ResolveCustomerAsync(request.Customer, cancellationToken);
-        var (vehicle, isNewVehicle) = await ResolveVehicleAsync(request.Vehicle, customer.Id, cancellationToken);
-        var resolvedServices = await ResolveWorkshopServicesAsync(request.WorkshopServiceIds, cancellationToken);
-        var resolvedParts = await ResolvePartsAsync(request.Parts ?? [], cancellationToken);
-        var partStocks = await GetAvailableStocksAsync(resolvedParts, cancellationToken);
-
-        var serviceOrder = ServiceOrder.Open(customer.Id, vehicle.Id, request.Description);
-        foreach (var workshopService in resolvedServices)
+        CancellationToken cancellationToken) =>
+        BusinessMetrics.TrackProcessingAsync<ServiceOrderDetailResponse>(nameof(OpenServiceOrderWithItemsUseCase), async () =>
         {
-            var serviceOrderWorkshop = ServiceOrderWorkshop.Create(serviceOrder.Id, workshopService.Id);
-            serviceOrderWorkshop.ServiceOrder = serviceOrder;
-            serviceOrderWorkshop.WorkshopService = workshopService;
-            serviceOrder.AddWorkshopService(serviceOrderWorkshop);
-        }
+            var (customer, isNewCustomer) = await ResolveCustomerAsync(request.Customer, cancellationToken);
+            var (vehicle, isNewVehicle) = await ResolveVehicleAsync(request.Vehicle, customer.Id, cancellationToken);
+            var resolvedServices = await ResolveWorkshopServicesAsync(request.WorkshopServiceIds, cancellationToken);
+            var resolvedParts = await ResolvePartsAsync(request.Parts ?? [], cancellationToken);
+            var partStocks = await GetAvailableStocksAsync(resolvedParts, cancellationToken);
 
-        foreach (var (part, quantity) in resolvedParts)
-        {
-            var serviceOrderPart = ServiceOrderPart.Create(part.Id, serviceOrder.Id, quantity);
-            serviceOrderPart.OrderService = serviceOrder;
-            serviceOrderPart.Part = part;
-            serviceOrder.AddPart(serviceOrderPart);
-        }
-
-        var approvalPath = serviceOrder.RequestApprovalOnOpening();
-
-        var budget = await unitOfWork.ExecuteInTransactionAsync(async token =>
-        {
-            if (isNewCustomer)
+            var serviceOrder = ServiceOrder.Open(customer.Id, vehicle.Id, request.Description, (timeProvider ?? TimeProvider.System).GetUtcNow());
+            foreach (var workshopService in resolvedServices)
             {
-                await _customerRepository.AddAsync(customer, token);
+                var serviceOrderWorkshop = ServiceOrderWorkshop.Create(serviceOrder.Id, workshopService.Id);
+                serviceOrderWorkshop.ServiceOrder = serviceOrder;
+                serviceOrderWorkshop.WorkshopService = workshopService;
+                serviceOrder.AddWorkshopService(serviceOrderWorkshop);
             }
 
-            if (isNewVehicle)
+            foreach (var (part, quantity) in resolvedParts)
             {
-                await _vehicleRepository.AddAsync(vehicle, token);
+                var serviceOrderPart = ServiceOrderPart.Create(part.Id, serviceOrder.Id, quantity);
+                serviceOrderPart.OrderService = serviceOrder;
+                serviceOrderPart.Part = part;
+                serviceOrder.AddPart(serviceOrderPart);
             }
 
-            await _serviceOrderRepository.AddAsync(serviceOrder, token);
+            var approvalPath = serviceOrder.RequestApprovalOnOpening((timeProvider ?? TimeProvider.System).GetUtcNow());
 
-            foreach (var (part, quantity) in resolvedParts.OrderBy(item => item.Part.Id))
+            var budget = await unitOfWork.ExecuteInTransactionAsync(async token =>
             {
-                var stock = partStocks[part.Id];
-                stock.Reserve(quantity);
-                await _stocks.UpdateAsync(stock, token);
-            }
+                if (isNewCustomer)
+                {
+                    await _customerRepository.AddAsync(customer, token);
+                }
 
-            await RecordHistoryAsync(serviceOrder.Id, [ServiceOrderStatus.Created, .. approvalPath], token);
-            return await _openBudget.OpenFromServiceOrderAsync(serviceOrder.Id, token);
+                if (isNewVehicle)
+                {
+                    await _vehicleRepository.AddAsync(vehicle, token);
+                }
+
+                await _serviceOrderRepository.AddAsync(serviceOrder, token);
+
+                foreach (var (part, quantity) in resolvedParts.OrderBy(item => item.Part.Id))
+                {
+                    var stock = partStocks[part.Id];
+                    stock.Reserve(quantity);
+                    await _stocks.UpdateAsync(stock, token);
+                }
+
+                await RecordHistoryAsync(serviceOrder.Id, [ServiceOrderStatus.Created, .. approvalPath], token);
+                return await _openBudget.OpenFromServiceOrderAsync(serviceOrder.Id, token);
+            }, cancellationToken);
+            await _sendOpenedEmail.ExecuteAsync(serviceOrder, customer, vehicle, budget, cancellationToken);
+
+            return ServiceOrderResponseMapper.MapDetail(serviceOrder);
         }, cancellationToken);
-        await _sendOpenedEmail.ExecuteAsync(serviceOrder, customer, vehicle, budget, cancellationToken);
-
-        return ServiceOrderResponseMapper.MapDetail(serviceOrder);
-    }
 
     private async Task<(Customer Customer, bool IsNew)> ResolveCustomerAsync(
         OpenServiceOrderWithItemsCustomerRequest? request,
@@ -179,7 +182,7 @@ public sealed class OpenServiceOrderWithItemsUseCase(
             var workshopService = await _workshopServices.GetByIdAsync(id, cancellationToken);
             if (workshopService is null)
             {
-                throw new InvalidOperationException($"Workshop service '{id}' was not found.");
+                throw new KeyNotFoundException($"Workshop service '{id}' was not found.");
             }
 
             resolved.Add(workshopService);
@@ -207,7 +210,7 @@ public sealed class OpenServiceOrderWithItemsUseCase(
             var part = await _parts.GetByIdAsync(item.PartId, cancellationToken);
             if (part is null)
             {
-                throw new InvalidOperationException($"Part '{item.PartId}' was not found.");
+                throw new KeyNotFoundException($"Part '{item.PartId}' was not found.");
             }
 
             resolved.Add((part, item.Quantity));
@@ -226,7 +229,7 @@ public sealed class OpenServiceOrderWithItemsUseCase(
             var stock = await _stocks.GetByPartIdAsync(part.Id, cancellationToken);
             if (stock is null)
             {
-                throw new InvalidOperationException($"There is no stock registered for part '{part.Name}'.");
+                throw new KeyNotFoundException($"There is no stock registered for part '{part.Name}'.");
             }
 
             stock.EnsureCanReserve(quantity);

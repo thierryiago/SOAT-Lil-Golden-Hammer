@@ -194,14 +194,14 @@ public sealed class ServiceOrderWithItemsTests(OficinaApiFactory factory, ITestO
     }
 
     [Fact]
-    public async Task Should_return_400_when_workshop_service_does_not_exist()
+    public async Task Should_return_404_when_workshop_service_does_not_exist()
     {
         var data = await CreateDependenciesAsync(initialStock: 10);
         var missing = Guid.NewGuid();
 
         var response = await _client.PostAsJsonAsync(Route, data.Request() with { WorkshopServiceIds = [missing] });
 
-        await AssertRejectedAsync(response, HttpStatusCode.BadRequest,
+        await AssertRejectedAsync(response, HttpStatusCode.NotFound,
             $"Workshop service '{missing}' was not found.", data);
     }
 
@@ -217,7 +217,7 @@ public sealed class ServiceOrderWithItemsTests(OficinaApiFactory factory, ITestO
     }
 
     [Fact]
-    public async Task Should_return_400_when_part_does_not_exist()
+    public async Task Should_return_404_when_part_does_not_exist()
     {
         var data = await CreateDependenciesAsync(initialStock: 10);
         var missing = Guid.NewGuid();
@@ -227,7 +227,7 @@ public sealed class ServiceOrderWithItemsTests(OficinaApiFactory factory, ITestO
             Parts = [new OpenServiceOrderWithItemsPartRequest(missing, 1)]
         });
 
-        await AssertRejectedAsync(response, HttpStatusCode.BadRequest,
+        await AssertRejectedAsync(response, HttpStatusCode.NotFound,
             $"Part '{missing}' was not found.", data);
     }
 

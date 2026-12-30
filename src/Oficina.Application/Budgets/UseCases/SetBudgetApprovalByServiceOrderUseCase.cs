@@ -11,7 +11,7 @@ public sealed class SetBudgetApprovalByServiceOrderUseCase(IBudgetRepository bud
         Guid? expectedBudgetId = null)
     {
         var budget = await budgets.GetByServiceOrderIdAsync(serviceOrderId, cancellationToken)
-            ?? throw new InvalidOperationException("Budget was not found for the service order.");
+            ?? throw new KeyNotFoundException("Budget was not found for the service order.");
 
         if (expectedBudgetId.HasValue && budget.Id != expectedBudgetId)
         {

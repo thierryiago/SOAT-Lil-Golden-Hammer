@@ -278,7 +278,7 @@ public sealed class OpenServiceOrderWithItemsUseCaseTests
             WorkshopServiceIds = [missing]
         };
 
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        var exception = await Assert.ThrowsAsync<KeyNotFoundException>(() =>
             context.UseCase.ExecuteAsync(request, CancellationToken.None));
 
         Assert.Equal($"Workshop service '{missing}' was not found.", exception.Message);
@@ -326,7 +326,7 @@ public sealed class OpenServiceOrderWithItemsUseCaseTests
             WorkshopServiceIds = [context.WorkshopService.Id, missing]
         };
 
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        var exception = await Assert.ThrowsAsync<KeyNotFoundException>(() =>
             context.UseCase.ExecuteAsync(request, CancellationToken.None));
 
         Assert.Equal($"Workshop service '{missing}' was not found.", exception.Message);
@@ -363,7 +363,7 @@ public sealed class OpenServiceOrderWithItemsUseCaseTests
             Parts = [new OpenServiceOrderWithItemsPartRequest(missingPart, 1)]
         };
 
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        var exception = await Assert.ThrowsAsync<KeyNotFoundException>(() =>
             context.UseCase.ExecuteAsync(request, CancellationToken.None));
 
         Assert.Equal($"Part '{missingPart}' was not found.", exception.Message);
@@ -399,7 +399,7 @@ public sealed class OpenServiceOrderWithItemsUseCaseTests
             Parts = [new OpenServiceOrderWithItemsPartRequest(partWithoutStock.Id, 1)]
         };
 
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        var exception = await Assert.ThrowsAsync<KeyNotFoundException>(() =>
             context.UseCase.ExecuteAsync(request, CancellationToken.None));
 
         Assert.Equal("There is no stock registered for part 'Pastilha'.", exception.Message);

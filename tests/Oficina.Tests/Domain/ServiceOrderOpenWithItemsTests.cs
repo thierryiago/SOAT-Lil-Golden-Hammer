@@ -25,7 +25,7 @@ public sealed class ServiceOrderOpenWithItemsTests
     {
         var serviceOrder = ServiceOrder.Open(Guid.NewGuid(), Guid.NewGuid(), "Revisao completa");
 
-        Assert.Throws<InvalidOperationException>(() => serviceOrder.RequestApprovalOnOpening());
+        Assert.Throws<ServiceOrderValidationException>(() => serviceOrder.RequestApprovalOnOpening());
         Assert.Equal(ServiceOrderStatus.Created, serviceOrder.Status);
     }
 
@@ -36,7 +36,7 @@ public sealed class ServiceOrderOpenWithItemsTests
         serviceOrder.AddWorkshopService(ServiceOrderWorkshop.Create(serviceOrder.Id, Guid.NewGuid()));
         serviceOrder.RequestApprovalOnOpening();
 
-        Assert.Throws<InvalidOperationException>(() => serviceOrder.RequestApprovalOnOpening());
+        Assert.Throws<ServiceOrderTransitionRejectedException>(() => serviceOrder.RequestApprovalOnOpening());
         Assert.Equal(ServiceOrderStatus.AwaitingApproval, serviceOrder.Status);
     }
 }

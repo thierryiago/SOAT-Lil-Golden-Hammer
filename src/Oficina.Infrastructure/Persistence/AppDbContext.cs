@@ -1,6 +1,7 @@
 using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using Oficina.Application.Common;
+using Oficina.Application.Metrics;
 using Oficina.Domain.Budget;
 using Oficina.Domain.Customers;
 using Oficina.Domain.Vehicles;
@@ -20,6 +21,8 @@ public class AppDbContext : DbContext
 
     private const string UnknownHistoryStatus = "Unknown";
 
+    private List<ServiceOrderEvent>? _transactionEvents;
+
     public AppDbContext(DbContextOptions<AppDbContext> options) : base(options)
     {
     }
@@ -34,6 +37,54 @@ public class AppDbContext : DbContext
     public DbSet<StockPart> StockParts { get; set; }
     public DbSet<ServiceOrderHistory> ServiceOrderHistories { get; set; }
     public DbSet<Budget> Budgets { get; set; }
+
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        var orders = GetOrdersWithPendingEvents();
+        var result = base.SaveChanges(acceptAllChangesOnSuccess);
+        PublishPersistedEvents(orders);
+        return result;
+    }
+
+    private ServiceOrder[] GetOrdersWithPendingEvents() => ChangeTracker.Entries<ServiceOrder>()
+        .Where(entry => entry.State is EntityState.Added or EntityState.Modified && entry.Entity.DomainEvents.Count > 0)
+        .Select(entry => entry.Entity)
+        .ToArray();
+
+    private void PublishPersistedEvents(IEnumerable<ServiceOrder> orders)
+    {
+        foreach (var order in orders)
+        {
+            if (_transactionEvents is { } pendingEvents)
+            {
+                pendingEvents.AddRange(order.DomainEvents);
+            }
+            else
+            {
+                foreach (var domainEvent in order.DomainEvents)
+                {
+                    BusinessMetrics.Record(domainEvent);
+                }
+            }
+
+            order.ClearDomainEvents();
+        }
+    }
+
+    internal void BufferTransactionEvents() => _transactionEvents = [];
+
+    internal void PublishTransactionEvents()
+    {
+        var events = _transactionEvents!;
+        _transactionEvents = null;
+
+        foreach (var domainEvent in events)
+        {
+            BusinessMetrics.Record(domainEvent);
+        }
+    }
+
+    internal void ClearTransactionEvents() => _transactionEvents = null;
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -101,6 +152,8 @@ public class AppDbContext : DbContext
             e.Property(e => e.CheckList).HasMaxLength(1000).IsRequired(false); ;
             e.Property(e => e.Status).HasConversion<string>().HasMaxLength(EnumTextMaxLength).IsConcurrencyToken();
             e.Property(e => e.CreatedAt).IsRequired();
+            e.Property(e => e.StatusEnteredAt).IsConcurrencyToken();
+            e.Ignore(e => e.DomainEvents);
             e.Property(e => e.TotalParts).HasColumnType("decimal(18,2)");
             e.HasIndex(e => new { e.Status, e.CreatedAt });
             e.ToTable(t =>
@@ -261,11 +314,18 @@ public class AppDbContext : DbContext
     {
         try
         {
-            return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+            var orders = GetOrdersWithPendingEvents();
+            var result = await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+            PublishPersistedEvents(orders);
+            return result;
         }
         catch (Exception exception) when (IsConcurrencyConflict(exception))
         {
-            throw new ConflictException("The record was changed by another request. Reload it and try again.", exception);
+            var message = exception is DbUpdateConcurrencyException concurrency &&
+                concurrency.Entries.Any(entry => entry.Entity is ServiceOrder)
+                ? "A ordem de serviço foi alterada por outra operação. Recarregue e tente novamente."
+                : "The record was changed by another request. Reload it and try again.";
+            throw new ConflictException(message, exception);
         }
     }
 

@@ -17,7 +17,7 @@ public sealed class OpenBudgetFromServiceOrderUseCase(
         CancellationToken cancellationToken)
     {
         var serviceOrder = await serviceOrders.GetByIdAsync(serviceOrderId, cancellationToken)
-            ?? throw new InvalidOperationException("Service order was not found.");
+            ?? throw new KeyNotFoundException("Service order was not found.");
 
         var budgetId = Guid.NewGuid();
         var partIds = serviceOrder.Parts.Select(part => part.PartId).ToList();

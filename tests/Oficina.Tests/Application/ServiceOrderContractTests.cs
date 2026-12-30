@@ -70,7 +70,7 @@ public sealed partial class ServiceOrderContractTests
         var vehicles = new FakeVehicleRepository();
         var service = CreateOpenServiceOrderUseCase(customers, vehicles, new FakeServiceOrderRepository());
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => service.ExecuteAsync(
+        await Assert.ThrowsAsync<KeyNotFoundException>(() => service.ExecuteAsync(
             new OpenServiceOrderRequest(Guid.NewGuid(), Guid.NewGuid(), "Troca de oleo"), CancellationToken.None));
     }
 
@@ -83,7 +83,7 @@ public sealed partial class ServiceOrderContractTests
         await customers.AddAsync(customer, CancellationToken.None);
         var service = CreateOpenServiceOrderUseCase(customers, vehicles, new FakeServiceOrderRepository());
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => service.ExecuteAsync(
+        await Assert.ThrowsAsync<KeyNotFoundException>(() => service.ExecuteAsync(
             new OpenServiceOrderRequest(customer.Id, Guid.NewGuid(), "Troca de oleo"), CancellationToken.None));
     }
 
@@ -115,7 +115,7 @@ public sealed partial class ServiceOrderContractTests
     {
         var context = await CreateOpenedOrderAsync();
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        await Assert.ThrowsAsync<KeyNotFoundException>(() =>
             context.ApproveServiceOrder.ExecuteAsync(Guid.NewGuid(), CancellationToken.None));
     }
 
@@ -124,7 +124,7 @@ public sealed partial class ServiceOrderContractTests
     {
         var context = await CreateOpenedOrderAsync();
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        await Assert.ThrowsAsync<KeyNotFoundException>(() =>
             context.CancelServiceOrder.ExecuteAsync(Guid.NewGuid(), CancellationToken.None));
     }
 
@@ -133,7 +133,7 @@ public sealed partial class ServiceOrderContractTests
     {
         var context = await CreateOpenedOrderAsync();
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        await Assert.ThrowsAsync<KeyNotFoundException>(() =>
             context.FinalizeServiceOrder.ExecuteAsync(Guid.NewGuid(), CancellationToken.None));
     }
 
@@ -142,7 +142,7 @@ public sealed partial class ServiceOrderContractTests
     {
         var context = await CreateOpenedOrderAsync();
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        await Assert.ThrowsAsync<KeyNotFoundException>(() =>
             context.DeliverServiceOrder.ExecuteAsync(Guid.NewGuid(), CancellationToken.None));
     }
 
@@ -340,7 +340,7 @@ public sealed partial class ServiceOrderContractTests
         var context = await CreateOpenedOrderAsync();
         await AdvanceToInDiagnosisAsync(context);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => context.UpdateServiceOrder.ExecuteAsync(
+        await Assert.ThrowsAsync<KeyNotFoundException>(() => context.UpdateServiceOrder.ExecuteAsync(
             new UpdateServiceOrderRequest(context.ServiceOrderId, Parts: [new AddPartToServiceOrderRequest(Guid.NewGuid(), 1)]),
             CancellationToken.None));
     }
@@ -351,7 +351,7 @@ public sealed partial class ServiceOrderContractTests
         var context = await CreateOpenedOrderAsync();
         await AdvanceToInDiagnosisAsync(context);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => context.UpdateServiceOrder.ExecuteAsync(
+        await Assert.ThrowsAsync<KeyNotFoundException>(() => context.UpdateServiceOrder.ExecuteAsync(
             new UpdateServiceOrderRequest(context.ServiceOrderId, WorkshopServiceIds: [Guid.NewGuid()]),
             CancellationToken.None));
     }
@@ -362,7 +362,7 @@ public sealed partial class ServiceOrderContractTests
         var context = await CreateOpenedOrderAsync();
         await AdvanceToInDiagnosisAsync(context);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => context.UpdateServiceOrder.ExecuteAsync(
+        await Assert.ThrowsAsync<ServiceOrderValidationException>(() => context.UpdateServiceOrder.ExecuteAsync(
             new UpdateServiceOrderRequest(context.ServiceOrderId, MechanicId: Guid.NewGuid()),
             CancellationToken.None));
     }
@@ -627,7 +627,7 @@ public sealed partial class ServiceOrderContractTests
         await AdvanceToAwaitingApprovalAsync(context);
         await context.ApproveServiceOrder.ExecuteAsync(context.ServiceOrderId, CancellationToken.None);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => context.UpdateServiceOrder.ExecuteAsync(
+        await Assert.ThrowsAsync<ServiceOrderValidationException>(() => context.UpdateServiceOrder.ExecuteAsync(
             new UpdateServiceOrderRequest(
                 context.ServiceOrderId,
                 WorkshopServiceIds: Array.Empty<Guid>()),
@@ -770,7 +770,7 @@ public sealed partial class ServiceOrderContractTests
         var context = await CreateOpenedOrderAsync();
         await AdvanceToAwaitingApprovalAsync(context);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        await Assert.ThrowsAsync<ServiceOrderValidationException>(() =>
             context.FinalizeServiceOrder.ExecuteAsync(context.ServiceOrderId, CancellationToken.None));
     }
 
@@ -802,7 +802,7 @@ public sealed partial class ServiceOrderContractTests
         await AdvanceToAwaitingApprovalAsync(context);
         await context.ApproveServiceOrder.ExecuteAsync(context.ServiceOrderId, CancellationToken.None);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        await Assert.ThrowsAsync<ServiceOrderValidationException>(() =>
             context.DeliverServiceOrder.ExecuteAsync(context.ServiceOrderId, CancellationToken.None));
     }
 
