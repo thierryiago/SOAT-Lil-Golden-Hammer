@@ -44,7 +44,7 @@ Convenção: mesma de `docs/cenarios-de-teste.md` — **OK** (fluxo válido), **
 2. ✅ **Erro** — `POST /api/v1/notifications/email` sem token → 401 desde a AUTH-2 (#170); antes era anônimo por decisão. Implementado como `Send_email_notification_without_token_should_return_unauthorized`, no mesmo arquivo. 🟢 Verde.
 3. ✅ **Erro** — `GET /api/v1/metrics/.../execution-time` sem token → 401. Implementado como `Metrics_route_without_token_should_return_unauthorized`, no mesmo arquivo. 🟢 Verde.
 4. ✅ **Erro** — `GET /api/v1/schedules` sem token → 401. Implementado como `Schedules_route_without_token_should_return_unauthorized`, no mesmo arquivo. 🟢 Verde.
-5. ✅ **Borda/Documentação** — sem RBAC, qualquer token válido acessa qualquer rota administrativa. Implementado como `Any_valid_token_should_be_able_to_perform_any_administrative_operation` (cria e deleta um mecânico com um token genérico, sem claims de role), no mesmo arquivo. 🟢 Verde.
+5. ✅ **Borda/Documentação** — o token do cliente técnico (`role=admin`) executa qualquer operação administrativa; o token de cliente recebe 403 desde a AUTH-2 (#170). Implementado como `Technical_token_should_be_able_to_perform_any_administrative_operation` (cria e deleta um mecânico), no mesmo arquivo. 🟢 Verde.
 
 ### 2.2 Validação de dados sensíveis
 
